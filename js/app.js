@@ -7,7 +7,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const fail = (c) => { throw new Error(c); };
   const fresh = () => ({
-    name: 'Mein Datenfluss', cells: {}, active: 'main', view: { x: 60, y: 60, z: 1 },
+    name: 'Mein Datenfluss', cells: {}, style: 'std', active: 'main', view: { x: 60, y: 60, z: 1 },
     tabs: [{ id: 'main', name: 'Hauptdiagramm', nodes: [], edges: [] }],
   });
   const LS = 'dfw.state';
@@ -22,7 +22,7 @@
   const COLS = 10, ROWS = 50, NW = 176;
   let S = fresh(), sel = null, LAST = {}, CC = {}, depth = 0, drag = null, dragSpec = null;
   let undo = [], redo = [], typing = false, saveT = 0, SC = 'A1', fnSig = '';
-  const hidden = new Set();
+  const hidden = new Set(), ptrs = new Map();
   const cur = () => S.tabs.find((t) => t.id === S.active) || S.tabs[0];
   const byId = (t, id) => t.nodes.find((n) => n.id === id);
   const say = (m) => { $('msg').textContent = m; clearTimeout(say.t); say.t = setTimeout(() => ($('msg').textContent = ''), 4000); };
@@ -215,12 +215,183 @@
     };
     const y = {};
     t.nodes.forEach((n) => lay(n));
+    if (din()) return dinLay(t, L);
     t.nodes.forEach((n) => {
       const l = L[n.id];
       y[l] = y[l] ?? 40;
       n.x = 40 + l * 250; n.y = y[l]; y[l] += hgt(t, n) + 24;
     });
   }
+  /* ---------- Normdesign (DIN 66001) ---------- */
+  const din = () => S.style === 'din';
+  const DW = 176, DH = 72, DG = 8, DV = 56; // einheitliche Sinnbildgröße, Raster, vertikaler Abstand
+  const sw = (n) => (din() ? (n.type === 'split' ? 40 : DW) : NW);
+  const sh = (t, n) => (din() ? (n.type === 'split' ? 40 : DH) : hgt(t, n));
+  const snp = (v) => (din() ? Math.round(v / DG) * DG : Math.round(v));
+  const outPt = (t, n) => (din() ? [n.x + sw(n) / 2, n.y + sh(t, n)] : [n.x + NW, n.y + 48]);
+  const inPt = (t, n, i) => {
+    if (!din()) return [n.x, n.y + 48 + 24 * i];
+    const w = sw(n);
+    if (n.type === 'fn' && n.fn === 'WENN') return i ? [n.x + (w * (i === 1 ? 1 : 3)) / 4, n.y + DH / 4] : [n.x + w / 2, n.y];
+    return [n.x + (w * (i + 1)) / (portN(t, n) + 1), n.y];
+  };
+  const rc = (t, n) => [n.x, n.y, n.x + sw(n), n.y + sh(t, n)];
+  const vHit = (t, x, ya, yb, sk) => t.nodes.some((n) => { if (sk.includes(n)) return false; const [l, tp, r, bt] = rc(t, n); return x > l - 8 && x < r + 8 && Math.max(ya, yb) > tp - 4 && Math.min(ya, yb) < bt + 4; });
+  const hHit = (t, y, xa, xb, sk) => t.nodes.some((n) => { if (sk.includes(n)) return false; const [l, tp, r, bt] = rc(t, n); return y > tp - 4 && y < bt + 4 && Math.max(xa, xb) > l - 8 && Math.min(xa, xb) < r + 8; });
+  /* Rechtwinklige Ablauflinie: direkt zwischen zwei Zeilen, sonst über eine freie senkrechte Bahn neben den Sinnbildern. */
+  const route = (t, e, a, b, x1, y1, x2, y2) => {
+    const g = 16, k = ((t.edges.indexOf(e) % 5) - 2) * 6;
+    if (b.y >= y1 + 2 * g) {
+      const m = Math.min(b.y - g, Math.max(y1 + g, y1 + (y2 - y1) / 2 + k));
+      if (!vHit(t, x1, y1, m, [a]) && !vHit(t, x2, m, y2, [b]) && !hHit(t, m, x1, x2, [a, b])) return [[x1, y1], [x1, m], [x2, m], [x2, y2]];
+    }
+    const ya = y1 + g, yb = b.y - g;
+    const xs = t.nodes.flatMap((n) => [n.x - 24, n.x + sw(n) + 24]).map((x) => x + k).filter((x) => !vHit(t, x, ya, yb, []));
+    const lane = xs.length ? xs.reduce((p, x) => (Math.abs(x - x1) + Math.abs(x - x2) < Math.abs(p - x1) + Math.abs(p - x2) ? x : p)) : Math.min(a.x, b.x) - 24 + k;
+    return [[x1, y1], [x1, ya], [lane, ya], [lane, yb], [x2, yb], [x2, y2]];
+  };
+  function dinLay(t, L) {
+    t.nodes.forEach((n) => {
+      if (t.edges.some((e) => e.to === n.id)) return;
+      const o = t.edges.filter((e) => e.from === n.id && byId(t, e.to));
+      if (o.length) L[n.id] = Math.min(...o.map((e) => L[e.to] ?? 1)) - 1;
+    });
+    const rows = {}, cx = {};
+    t.nodes.forEach((n) => (rows[L[n.id]] = rows[L[n.id]] || []).push(n));
+    Object.keys(rows).map(Number).sort((a, b) => a - b).forEach((l) => {
+      const want = (n) => { const p = t.edges.filter((e) => e.to === n.id && cx[e.from] != null); return p.length ? p.reduce((q, e) => q + cx[e.from], 0) / p.length : null; };
+      const r = rows[l].sort((a, b) => (want(a) ?? 1e9 + a.x) - (want(b) ?? 1e9 + b.x));
+      let x = 40;
+      r.forEach((n) => {
+        const w = sw(n), d = want(n), left = Math.max(x, d != null ? d - w / 2 : x);
+        n.x = left; n.y = 40 + l * (DH + DV) + (DH - sh(t, n)) / 2; cx[n.id] = left + w / 2; x = left + w + 48;
+      });
+    });
+  }
+  const DEFS = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#000"/></marker></defs>';
+  /* Erzwingt: ein Ausgang je Sinnbild (sonst Verteiler/Übergangsstelle) und Ablauf von oben nach unten. */
+  function dinFix(t) {
+    let ch = false;
+    t.nodes.slice().forEach((n) => {
+      if (n.type === 'split' || n.type === 'output') return;
+      const outs = t.edges.filter((e) => e.from === n.id);
+      if (outs.length < 2) return;
+      const v = { id: uid(), type: 'split', x: n.x, y: n.y };
+      t.nodes.push(v); t.edges.push({ id: uid(), from: n.id, to: v.id, port: 0 });
+      outs.forEach((e) => { e.from = v.id; });
+      ch = true;
+    });
+    const up = t.edges.some((e) => { const a = byId(t, e.from), b = byId(t, e.to); return a && b && inPt(t, b, e.port)[1] < outPt(t, a)[1] + 16; });
+    if (ch || up) tidy(t);
+    return ch || up;
+  }
+  const dtitle = (t, n) => {
+    const f = n.type === 'fn' ? FN[n.fn] : null;
+    return n.type === 'fn' ? (f ? f.label : n.fn) : n.type === 'input' ? n.label || 'Eingabe' : NAMES[n.type];
+  };
+  function dinHtml(t, n) {
+    const w = sw(n), h = sh(t, n), np = portN(t, n), f = n.type === 'fn' ? FN[n.fn] : null, k = 'fill="#fff" stroke="#000" stroke-width="1.5"';
+    let s;
+    if (n.type === 'split') s = `<circle cx="20" cy="20" r="19" ${k}/>`;
+    else if (n.fn === 'WENN') s = `<polygon points="${w / 2},1 ${w - 1},${h / 2} ${w / 2},${h - 1} 1,${h / 2}" ${k}/>`;
+    else if (n.type === 'fn') s = `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" ${k}/>` + (f && f.cat === CF ? `<path d="M10 1V${h - 1}M${w - 10} 1V${h - 1}" ${k}/>` : '');
+    else s = `<polygon points="14,1 ${w - 1},1 ${w - 14},${h - 1} 1,${h - 1}" ${k}/>`;
+    const fld = n.type === 'input' ? 'val' : n.type === 'cell' || n.type === 'range' ? 'ref' : '';
+    const txt = n.type === 'split' ? '' : `<div class="dtxt"><span>${esc(dtitle(t, n))}</span>${fld ? `<input class="nin" data-f="${fld}" value="${esc(n[fld])}" aria-label="Wert">` : ''}</div>`;
+    let p = '';
+    for (let i = 0; i < np; i++) {
+      const [x, y] = inPt(t, n, i);
+      p += `<i class="port in" data-i="${i}" style="left:${x - n.x - 7}px;top:${y - n.y - 7}px"></i>`;
+      if (n.fn === 'WENN' && i) p += `<span class="pl" style="left:${x - n.x}px;top:${y - n.y}px;transform:translate(${i === 1 ? '-130%' : '30%'},-50%)">${i === 1 ? 'ja' : 'nein'}</span>`;
+    }
+    if (n.type !== 'output') p += `<i class="port out" style="left:${w / 2 - 7}px;top:${h - 7}px"></i>`;
+    return `<div class="node din" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px;width:${w}px;height:${h}px"><svg class="shape" width="${w}" height="${h}">${s}</svg>${txt}${p}<div class="nval cmt"></div></div>`;
+  }
+
+  /* ---------- PDF-Export (Vektor, ohne Bibliothek) ---------- */
+  const AW = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, ...Array(10).fill(556), 278, 278, 584, 584, 584, 556, 1015,
+    667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611,
+    278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+  const tw = (str) => [...String(str)].reduce((a, c) => a + (AW[c.charCodeAt(0) - 32] ?? 556), 0) / 1000;
+  const enc = (str) => String(str).replace(/[–≤≥≠…]/g, (c) => ({ '–': '\x96', '≤': '<=', '≥': '>=', '≠': '<>', '…': '\x85' }[c])).replace(/[^\x20-\xFF]/g, '?').replace(/[\\()]/g, '\\$&');
+  const wrap = (str, mw, fs) => {
+    const L = []; let c = '';
+    String(str).split(' ').forEach((w) => { const q = c ? c + ' ' + w : w; if (c && tw(q) * fs > mw) { L.push(c); c = w; } else c = q; });
+    L.push(c); return L.slice(0, 3);
+  };
+  function exportPdf() {
+    const t = cur(), D = din();
+    if (!t.nodes.length) return say('Nichts zu exportieren');
+    const PW = 842, PH = 595, mm = 2.8346, fl = D ? 20 * mm : 28, fo = D ? 10 * mm : 28, tb = D ? 20 * mm : 0;
+    const x0 = Math.min(...t.nodes.map((n) => n.x)) - 30, y0 = Math.min(...t.nodes.map((n) => n.y)) - 10;
+    const x1 = Math.max(...t.nodes.map((n) => n.x + sw(n))) + 20, y1 = Math.max(...t.nodes.map((n) => n.y + sh(t, n))) + 10;
+    const ax = fl + 14, top = fo + 14 + (D ? 0 : 20), aw = PW - fo - ax - 14, ah = PH - top - fo - 14 - tb;
+    const s = Math.min(aw / (x1 - x0), ah / (y1 - y0), 0.9), ox = ax + (aw - (x1 - x0) * s) / 2, oy = top + (ah - (y1 - y0) * s) / 2;
+    const m = (x, y) => [ox + (x - x0) * s, PH - oy - (y - y0) * s];
+    const o = [], f2 = (v) => v.toFixed(2);
+    const path = (pts, close, paint) => o.push(pts.map(([x, y], i) => `${f2(x)} ${f2(y)} ${i ? 'l' : 'm'}`).join(' ') + (close ? ' h ' : ' ') + paint);
+    const txt = (x, y, str, fs, ctr, bold) => o.push(`BT /F${bold ? 2 : 1} ${f2(fs)} Tf ${f2(ctr ? x - (tw(str) * fs) / 2 : x)} ${f2(y)} Td (${enc(str)}) Tj ET`);
+    const circ = (cx, cy, r) => { const k = 0.5523 * r, c = (a, b) => `${f2(a)} ${f2(b)}`; o.push(`${c(cx + r, cy)} m ${c(cx + r, cy + k)} ${c(cx + k, cy + r)} ${c(cx, cy + r)} c ${c(cx - k, cy + r)} ${c(cx - r, cy + k)} ${c(cx - r, cy)} c ${c(cx - r, cy - k)} ${c(cx - k, cy - r)} ${c(cx, cy - r)} c ${c(cx + k, cy - r)} ${c(cx + r, cy - k)} ${c(cx + r, cy)} c B`); };
+    o.push('0 G 0 g');
+    if (D) {
+      const bx = PW - fo - 180 * mm, bw = 180 * mm, c1 = bx + bw * 0.62, c2 = bx + bw * 0.82;
+      o.push('1.4 w'); path([[fl, fo], [PW - fo, fo], [PW - fo, PH - fo], [fl, PH - fo]], 1, 'S');
+      path([[bx, fo], [bx + bw, fo], [bx + bw, fo + tb], [bx, fo + tb]], 1, 'S'); path([[c1, fo], [c1, fo + tb]], 0, 'S'); path([[c2, fo], [c2, fo + tb]], 0, 'S');
+      txt(bx + 4, fo + tb - 9, 'Benennung', 6); txt(bx + 4, fo + 25, S.name, 13, 0, 1); txt(bx + 4, fo + 8, 'Datenflussplan nach DIN 66001 – ' + t.name, 7);
+      txt(c1 + 4, fo + tb - 9, 'Datum', 6); txt(c1 + 4, fo + 8, new Date().toLocaleDateString('de-DE'), 10);
+      txt(c2 + 4, fo + tb - 9, 'Blatt', 6); txt(c2 + 4, fo + 8, '1/1', 10);
+    } else txt(fl, PH - fo - 4, S.name + ' – ' + t.name, 14, 0, 1);
+    o.push(`${f2(Math.max(0.5, 1.5 * s))} w`);
+    t.edges.forEach((e) => {
+      const a = byId(t, e.from), b = byId(t, e.to);
+      if (!a || !b || e.port >= portN(t, b)) return;
+      const [px, py] = outPt(t, a), [qx, qy] = inPt(t, b, e.port);
+      if (D) {
+        path(route(t, e, a, b, px, py, qx, qy).map(([x, y]) => m(x, y)), 0, 'S');
+        path([[qx, qy], [qx - 4.5, qy - 10], [qx + 4.5, qy - 10]].map(([x, y]) => m(x, y)), 1, 'f');
+      } else {
+        const [a1, b1] = m(px, py), [a2, b2] = m(qx, qy), d = Math.max(40, Math.abs(qx - px) / 2) * s;
+        path([[qx, qy], [qx - 10, qy - 4.5], [qx - 10, qy + 4.5]].map(([x, y]) => m(x, y)), 1, 'f');
+        o.push(`${f2(a1)} ${f2(b1)} m ${f2(a1 + d)} ${f2(b1)} ${f2(a2 - d)} ${f2(b2)} ${f2(a2)} ${f2(b2)} c S`);
+      }
+    });
+    t.nodes.forEach((n) => {
+      const w = sw(n), h = sh(t, n), P = (a) => a.map(([x, y]) => m(n.x + x, n.y + y));
+      o.push('1 g');
+      if (D && n.type === 'split') circ(...m(n.x + 20, n.y + 20), 19 * s);
+      else if (D && n.fn === 'WENN') path(P([[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]), 1, 'B');
+      else if (D && n.type !== 'fn') path(P([[14, 0], [w, 0], [w - 14, h], [0, h]]), 1, 'B');
+      else {
+        path(P([[0, 0], [w, 0], [w, h], [0, h]]), 1, 'B');
+        if (D && FN[n.fn] && FN[n.fn].cat === CF) { path(P([[10, 0], [10, h]]), 0, 'S'); path(P([[w - 10, 0], [w - 10, h]]), 0, 'S'); }
+      }
+      o.push('0 g');
+      if (n.type === 'split') return;
+      const v = n.type === 'input' ? n.val : n.type === 'cell' || n.type === 'range' ? n.ref : null;
+      wrap(v != null ? `${dtitle(t, n)}: ${v}` : dtitle(t, n), DW - 44, 12).forEach((ln, i, A) => {
+        const [cx, cy] = m(n.x + w / 2, n.y + h / 2 + (i - (A.length - 1) / 2) * 14 + 4);
+        txt(cx, cy, ln, 12 * s, 1);
+      });
+      if (D && n.fn === 'WENN') {
+        const j = inPt(t, n, 1), q = inPt(t, n, 2);
+        txt(...m(j[0] - 14, j[1] - 3), 'ja', 8 * s, 1); txt(...m(q[0] + 16, q[1] - 3), 'nein', 8 * s, 1);
+      }
+    });
+    const stream = o.join('\n');
+    const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PW} ${PH}]/Resources<</Font<</F1 4 0 R/F2 5 0 R>>>>/Contents 6 0 R>>`,
+      '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>',
+      `<</Length ${stream.length}>>\nstream\n${stream}\nendstream`];
+    let pdf = '%PDF-1.4\n'; const off = [];
+    objs.forEach((b, i) => { off.push(pdf.length); pdf += `${i + 1} 0 obj\n${b}\nendobj\n`; });
+    const xr = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${off.map((v) => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(pdf, (c) => c.charCodeAt(0))], { type: 'application/pdf' }));
+    a.download = S.name.replace(/[^\wÄÖÜäöüß-]+/g, '_') + '.pdf';
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); say('PDF exportiert');
+  }
+
   function build(t, term) {
     const ast = parse(term[0] === '=' ? term.slice(1) : term);
     const mk = (type, x) => { const n = { id: uid(), type, x: 0, y: 0, ...x }; t.nodes.push(n); return n; };
@@ -246,15 +417,16 @@
     };
     const o = mk('output');
     link(walk(ast), o, 0);
+    if (din()) dinFix(t);
     tidy(t);
   }
 
   /* ---------- Verlauf, Speichern ---------- */
-  const snap = () => JSON.stringify({ name: S.name, tabs: S.tabs, cells: S.cells });
+  const snap = () => JSON.stringify({ name: S.name, tabs: S.tabs, cells: S.cells, style: S.style });
   const push = () => { undo.push(snap()); if (undo.length > 100) undo.shift(); redo = []; };
   function restore(js) {
     const o = JSON.parse(js);
-    S.name = o.name; S.tabs = o.tabs; S.cells = o.cells;
+    S.name = o.name; S.tabs = o.tabs; S.cells = o.cells; S.style = o.style || 'std';
     if (!S.tabs.some((t) => t.id === S.active)) S.active = 'main';
     sel = null; draw();
   }
@@ -276,6 +448,8 @@
   const applyView = () => {
     const v = S.view;
     W.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.z})`;
+    VP.style.backgroundSize = `${24 * v.z}px ${24 * v.z}px`;
+    VP.style.backgroundPosition = `${v.x - 12 * v.z}px ${v.y - 12 * v.z}px`;
     $('zLbl').textContent = Math.round(v.z * 100) + ' %';
     later();
   };
@@ -290,7 +464,7 @@
     const t = cur(), R = VP.getBoundingClientRect();
     if (!t.nodes.length) { S.view = { x: 60, y: 60, z: 1 }; return applyView(); }
     const x0 = Math.min(...t.nodes.map((n) => n.x)), y0 = Math.min(...t.nodes.map((n) => n.y));
-    const x1 = Math.max(...t.nodes.map((n) => n.x)) + NW, y1 = Math.max(...t.nodes.map((n) => n.y + hgt(t, n)));
+    const x1 = Math.max(...t.nodes.map((n) => n.x + sw(n))), y1 = Math.max(...t.nodes.map((n) => n.y + sh(t, n)));
     const z = Math.min(1.2, Math.max(0.2, Math.min((R.width - 80) / (x1 - x0), (R.height - 80) / (y1 - y0))));
     S.view = { z, x: (R.width - (x1 - x0) * z) / 2 - x0 * z, y: (R.height - (y1 - y0) * z) / 2 - y0 * z };
     applyView();
@@ -317,6 +491,7 @@
       + '<button class="tab add" id="tAdd">+ Funktion</button>';
   }
   function nodeHtml(t, n) {
+    if (din()) return dinHtml(t, n);
     const f = n.type === 'fn' ? FN[n.fn] : null, np = portN(t, n);
     const kind = n.type === 'fn' ? (f && f.cat === CF ? 'cf' : 'fn') : n.type;
     const ttl = n.type === 'fn' ? n.fn : n.type === 'input' && n.label ? n.label : NAMES[n.type];
@@ -341,12 +516,12 @@
     t.edges.forEach((e) => {
       const a = byId(t, e.from), b = byId(t, e.to);
       if (!a || !b || e.port >= portN(t, b)) return;
-      const x1 = a.x + NW, y1 = a.y + 48, x2 = b.x, y2 = b.y + 48 + 24 * e.port, d = Math.max(40, Math.abs(x2 - x1) / 2);
+      const [x1, y1] = outPt(t, a), [x2, y2] = inPt(t, b, e.port), d = Math.max(40, Math.abs(x2 - x1) / 2);
       const r = LAST[a.id], c = r ? (r.e ? 'err' : tp(r.v)) : '';
-      const p = `M${x1} ${y1}C${x1 + d} ${y1},${x2 - d} ${y2},${x2} ${y2}`;
-      h += `<path class="edge ${c}${sel && sel.id === e.id ? ' sel' : ''}" d="${p}"/><path class="hit" data-e="${e.id}" d="${p}"/>`;
+      const p = din() ? 'M' + route(t, e, a, b, x1, y1, x2, y2).map((q) => q.join(' ')).join('L') : `M${x1} ${y1}C${x1 + d} ${y1},${x2 - d} ${y2},${x2} ${y2}`;
+      h += `<path class="edge ${c}${sel && sel.id === e.id ? ' sel' : ''}" d="${p}"${din() ? ' marker-end="url(#ah)"' : ''}/><path class="hit" data-e="${e.id}" d="${p}"/>`;
     });
-    EG.innerHTML = h + (tmp || '');
+    EG.innerHTML = (din() ? DEFS : '') + h + (tmp || '');
   }
   function refresh() {
     CC = {};
@@ -390,11 +565,13 @@
     $('insp').innerHTML = h;
   }
   function draw() {
+    anim++;
     syncFns();
     const sig = Object.values(FN).filter((f) => f.cat === CF).map((f) => f.label).join('|');
     if (sig !== fnSig) { fnSig = sig; palette(); }
     const t = cur();
     $('name').value = S.name;
+    document.body.classList.toggle('din', din()); $('dsn').value = S.style || 'std';
     tabs();
     W.querySelectorAll('.node').forEach((e) => e.remove());
     W.insertAdjacentHTML('beforeend', t.nodes.map((n) => nodeHtml(t, n)).join(''));
@@ -410,7 +587,7 @@
   /* ---------- Aktionen ---------- */
   function addNode(sp, x, y) {
     push();
-    const n = { id: uid(), type: sp.t || 'fn', x: Math.round(x), y: Math.round(y) };
+    const n = { id: uid(), type: sp.t || 'fn', x: snp(x), y: snp(y) };
     if (sp.fn) n.fn = sp.fn;
     if (n.type === 'input') n.val = '0';
     if (n.type === 'cell') n.ref = SC;
@@ -449,7 +626,7 @@
   ];
   function example(i) {
     const e = EX[i];
-    S = fresh(); S.name = e.n; S.cells = e.c || {};
+    const st = S.style; S = fresh(); S.style = st; S.name = e.n; S.cells = e.c || {};
     try {
       if (e.f) { const t = { id: uid(), name: e.f[0], nodes: [], edges: [] }; S.tabs.push(t); FN[t.name] = { cat: CF, name: t.name, min: 1, max: 1 }; build(t, e.f[1]); }
       syncFns(); build(S.tabs[0], e.t);
@@ -462,11 +639,61 @@
       push(); const sn = snap();
       const tmp = { nodes: [], edges: [] };
       build(tmp, term);
-      const dy = t.nodes.length ? Math.max(...t.nodes.map((n) => n.y + hgt(t, n))) + 40 : 0;
+      const dy = t.nodes.length ? Math.max(...t.nodes.map((n) => n.y + sh(t, n))) + 40 : 0;
       tmp.nodes.forEach((n) => { n.y += dy; });
       t.nodes.push(...tmp.nodes); t.edges.push(...tmp.edges);
       draw(); fit();
     } catch (e) { undo.pop(); say('Term nicht umwandelbar: ' + e.message); }
+  }
+
+  /* ---------- Datenfluss-Animation ---------- */
+  let anim = 0;
+  /* Zeitpunkt eines Bausteins = Länge des längsten Wegs bis zu ihm; ein Punkt fährt von der Fertigstellung der Quelle bis zum Start des Ziels. */
+  function runAnim() {
+    refresh();
+    const t = cur(), T = {}, busy = new Set(), ns = 'http://www.w3.org/2000/svg';
+    const ok = (e) => { const b = byId(t, e.to); return b && byId(t, e.from) && e.port < portN(t, b) && EG.querySelector(`.hit[data-e="${e.id}"]`); };
+    const lv = (n) => {
+      if (T[n.id] != null) return T[n.id];
+      if (busy.has(n.id)) return 0;
+      busy.add(n.id);
+      const ins = t.edges.filter((e) => e.to === n.id && ok(e));
+      return (T[n.id] = ins.length ? 1 + Math.max(...ins.map((e) => lv(byId(t, e.from)))) : 0);
+    };
+    t.nodes.forEach(lv);
+    const es = t.edges.filter(ok);
+    if (!es.length) return say('Nichts zu animieren – verbinde zuerst Bausteine');
+    const id = ++anim, end = Math.max(...Object.values(T));
+    const g = document.createElementNS(ns, 'g');
+    EG.appendChild(g);
+    const dots = es.map((e) => {
+      const p = EG.querySelector(`.hit[data-e="${e.id}"]`).previousElementSibling, r = LAST[e.from];
+      const d = document.createElementNS(ns, 'g');
+      d.setAttribute('class', 'dot ' + (r ? (r.e ? 'err' : tp(r.v)) : ''));
+      d.style.display = 'none';
+      d.innerHTML = `<circle r="5"/><text x="9" y="-7">${esc(r ? (r.e ? r.e : fmt(r.v)) : '')}</text>`;
+      g.appendChild(d);
+      return { d, p, len: p.getTotalLength(), a: T[e.from], b: T[e.to] };
+    });
+    const els = {};
+    W.querySelectorAll('.node').forEach((el) => { el.classList.remove('done', 'fire'); els[el.dataset.id] = el; });
+    W.classList.add('running');
+    const stop = () => { g.remove(); W.classList.remove('running'); Object.values(els).forEach((el) => el.classList.remove('done', 'fire')); };
+    let x = 0, last = performance.now();
+    const frame = (now) => {
+      if (id !== anim) return;
+      if (!g.isConnected) return stop();
+      x += (Math.min(now - last, 100) * (+$('speed').value || 1)) / 900; last = now;
+      Object.keys(T).forEach((k) => { const el = els[k]; if (el) { el.classList.toggle('done', x >= T[k]); el.classList.toggle('fire', x >= T[k] && x < T[k] + 0.5); } });
+      dots.forEach((o) => {
+        const q = (x - o.a) / (o.b - o.a), on = q >= 0 && q < 1;
+        o.d.style.display = on ? '' : 'none';
+        if (on) { const pt = o.p.getPointAtLength(o.len * q); o.d.setAttribute('transform', `translate(${pt.x},${pt.y})`); }
+      });
+      if (x > end + 0.8) return stop();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
 
   /* ---------- Ereignisse ---------- */
@@ -486,6 +713,13 @@
 
   VP.addEventListener('pointerdown', (e) => {
     const t = e.target;
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.size === 2) {
+      const [p, q] = [...ptrs.values()];
+      drag = { k: 'pinch', d0: Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, z0: S.view.z, w: toWorld((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) };
+      return;
+    }
+    if (ptrs.size > 2) return;
     if (e.button || t.closest('.runbar,.legend,.zoom')) return;
     const node = t.closest('.node'), id = node && node.dataset.id, cn = cur();
     if (t.closest('.hit')) return select({ k: 'e', id: t.closest('.hit').dataset.e });
@@ -493,29 +727,40 @@
     if (t.closest('.port.out')) { drag = { k: 'wire', id }; return; }
     if (node) {
       select({ k: 'n', id });
-      if (t.closest('.nhead')) { const n = byId(cn, id); drag = { k: 'node', n, el: node, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false }; }
+      if (t.closest('.nhead,.dtxt,.shape')) { const n = byId(cn, id); drag = { k: 'node', n, el: node, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false }; }
       return;
     }
     select(null);
     drag = { k: 'pan', sx: e.clientX, sy: e.clientY, vx: S.view.x, vy: S.view.y };
   });
   window.addEventListener('pointermove', (e) => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     if (!drag) return;
+    if (drag.k === 'pinch') {
+      if (ptrs.size < 2) return;
+      const [p, q] = [...ptrs.values()], r = VP.getBoundingClientRect(), v = S.view;
+      v.z = Math.min(2.5, Math.max(0.2, (drag.z0 * Math.hypot(p[0] - q[0], p[1] - q[1])) / drag.d0));
+      v.x = (p[0] + q[0]) / 2 - r.left - drag.w[0] * v.z; v.y = (p[1] + q[1]) / 2 - r.top - drag.w[1] * v.z;
+      return applyView();
+    }
     const v = S.view;
     if (drag.k === 'pan') { v.x = drag.vx + e.clientX - drag.sx; v.y = drag.vy + e.clientY - drag.sy; applyView(); }
     else if (drag.k === 'node') {
       if (!drag.moved) { push(); drag.moved = true; }
-      drag.n.x = Math.round(drag.ox + (e.clientX - drag.sx) / v.z); drag.n.y = Math.round(drag.oy + (e.clientY - drag.sy) / v.z);
+      drag.n.x = snp(drag.ox + (e.clientX - drag.sx) / v.z); drag.n.y = snp(drag.oy + (e.clientY - drag.sy) / v.z);
       drag.el.style.left = drag.n.x + 'px'; drag.el.style.top = drag.n.y + 'px';
       drawEdges();
     } else {
-      const a = byId(cur(), drag.id), [x, y] = toWorld(e.clientX, e.clientY), x1 = a.x + NW, y1 = a.y + 48, d = Math.max(40, Math.abs(x - x1) / 2);
+      const a = byId(cur(), drag.id), [x, y] = toWorld(e.clientX, e.clientY), [x1, y1] = outPt(cur(), a), d = Math.max(40, Math.abs(x - x1) / 2);
       drawEdges(`<path class="edge tmp" d="M${x1} ${y1}C${x1 + d} ${y1},${x - d} ${y},${x} ${y}"/>`);
     }
   });
+  window.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); if (drag && drag.k === 'pinch') drag = null; });
   window.addEventListener('pointerup', (e) => {
+    ptrs.delete(e.pointerId);
     if (!drag) return;
     const d = drag; drag = null;
+    if (d.k === 'pinch') return;
     if (d.k === 'wire') {
       const p = document.elementFromPoint(e.clientX, e.clientY), port = p && p.closest('.port.in'), nd = port && port.closest('.node');
       if (nd && nd.dataset.id !== d.id) {
@@ -523,9 +768,10 @@
         push();
         t.edges = t.edges.filter((x) => !(x.to === nd.dataset.id && x.port === i));
         t.edges.push({ id: uid(), from: d.id, to: nd.dataset.id, port: i });
+        if (din() && dinFix(t)) say('DIN 66001: Ein Ausgang je Sinnbild, Ablauf von oben nach unten – Diagramm angepasst');
         draw();
       } else drawEdges();
-    } else if (d.k === 'node') refresh();
+    } else if (d.k === 'node') { if (din() && dinFix(cur())) { say('DIN 66001: Ein Ausgang je Sinnbild, Ablauf von oben nach unten – Diagramm angepasst'); draw(); } else refresh(); }
   });
   VP.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY); }, { passive: false });
   W.addEventListener('input', (e) => {
@@ -572,15 +818,16 @@
     }
   });
 
-  $('bRun').onclick = () => { refresh(); EG.classList.remove('flow'); void EG.getBoundingClientRect(); EG.classList.add('flow'); setTimeout(() => EG.classList.remove('flow'), 1700); };
+  $('bRun').onclick = runAnim;
+  $('speed').oninput = (e) => { $('spdLbl').textContent = e.target.value.replace('.', ',') + '×'; };
   $('zIn').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1.2, r.left + r.width / 2, r.top + r.height / 2); };
   $('zOut').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1 / 1.2, r.left + r.width / 2, r.top + r.height / 2); };
   $('zFit').onclick = fit;
-  $('zTidy').onclick = () => { push(); tidy(cur()); draw(); fit(); };
+  $('zTidy').onclick = () => { push(); if (din()) dinFix(cur()); tidy(cur()); draw(); fit(); };
   $('bUndo').onclick = doUndo;
   $('bRedo').onclick = doRedo;
   $('name').onchange = (e) => { push(); S.name = e.target.value.trim() || 'Mein Datenfluss'; later(); };
-  $('bNew').onclick = () => { if (confirm('Neues, leeres Projekt beginnen?')) { S = fresh(); undo = []; redo = []; sel = null; draw(); } };
+  $('bNew').onclick = () => { if (confirm('Neues, leeres Projekt beginnen?')) { const st = S.style; S = fresh(); S.style = st; undo = []; redo = []; sel = null; draw(); } };
   $('bSave').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify({ dfw: 1, ...S }, null, 2)], { type: 'application/json' }));
@@ -601,7 +848,13 @@
     d.dataset.theme = v;
     try { localStorage.setItem('dfw.theme', v); } catch (x) { /* ignorieren */ }
   };
-  $('bHelp').onclick = () => alert('Datenfluss-Werkstatt\n\n• Baustein links anklicken oder ins Diagramm ziehen\n• Vom rechten Punkt eines Bausteins zum linken Punkt eines anderen ziehen\n• Hintergrund ziehen = verschieben, Mausrad = zoomen\n• Entf löscht, Strg+Z / Strg+Y macht rückgängig / wiederholt\n• „+ Funktion“ legt eine eigene Funktion an; Eingaben = Parameter, Ausgabe = Ergebnis\n• Tabelle unten: Formeln mit = (z. B. =SUMME(A1:A3))\n• Alles wird automatisch im Browser gespeichert; Speichern/Öffnen nutzt JSON-Dateien.');
+  $('dsn').onchange = (e) => {
+    push(); S.style = e.target.value; sel = null;
+    S.tabs.forEach((t) => { if (din()) dinFix(t); tidy(t); });
+    say(din() ? 'DIN 66001: Diagramm normgerecht ausgerichtet' : 'Standarddesign'); draw(); fit();
+  };
+  $('bPdf').onclick = exportPdf;
+  $('bHelp').onclick = () => alert('Datenfluss-Werkstatt\n\n• Baustein links anklicken oder ins Diagramm ziehen\n• Vom rechten Punkt eines Bausteins zum linken Punkt eines anderen ziehen\n• Hintergrund ziehen = verschieben, Mausrad = zoomen\n• Entf löscht, Strg+Z / Strg+Y macht rückgängig / wiederholt\n• „+ Funktion“ legt eine eigene Funktion an; Eingaben = Parameter, Ausgabe = Ergebnis\n• Tabelle unten: Formeln mit = (z. B. =SUMME(A1:A3))\n• Design „DIN 66001“ (Auswahl oben): genormte Sinnbilder, Ablauf von oben nach unten, ein Ausgang je Sinnbild (Verteiler werden automatisch eingefügt)\n• PDF: exportiert das aktuelle Diagramm als Vektor-PDF (A4 quer)\n• Alles wird automatisch im Browser gespeichert; Speichern/Öffnen nutzt JSON-Dateien.');
 
   /* ---------- Tabelle ---------- */
   let g = '<tr><th></th>' + Array.from({ length: COLS }, (_, c) => `<th>${colL(c + 1)}</th>`).join('') + '</tr>';

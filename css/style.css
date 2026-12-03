@@ -16,7 +16,7 @@
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body {
   display: grid;
-  grid-template: 48px minmax(0, 1fr) 230px / 230px minmax(0, 1fr) 300px;
+  grid-template: auto minmax(0, 1fr) 230px / 230px minmax(0, 1fr) 300px;
   font: 13px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
   background: var(--panel); color: var(--tx);
 }
@@ -25,21 +25,21 @@ button, select {
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
   padding: 5px 11px; cursor: pointer;
 }
-select{
-  appearance: none !important;
-}
 button:hover, select:hover { background: var(--hover); }
 button.primary { background: var(--acc); border-color: var(--acc); color: #fff; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
 input, textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
 
-.bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); min-width: 0; }
+.bar-r { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; margin-left: auto; }
+#bGithub { padding: 5px 8px; }
+#bGithub a { display: inline-flex; color: inherit; }
 .logo { color: var(--acc); font-size: 20px; font-weight: 700; }
 .brand { font-size: 16px; }
 .pname { border-color: transparent; background: none; color: var(--mut); width: 160px; }
 .pname:hover, .pname:focus { border-color: var(--line); }
 .grow { flex: 1; }
-#msg { color: var(--mut); }
+#msg { color: var(--mut); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .side { border-right: 1px solid var(--line); padding: 10px; overflow: auto; }
 .side #search { width: 100%; margin-bottom: 8px; }
@@ -127,3 +127,38 @@ input, textarea { background: var(--panel); border: 1px solid var(--line); borde
   .brand { display: none; }
 }
 
+
+/* ---------- Normdesign DIN 66001 ---------- */
+:root { --din-fill: #fff; --din-line: #000; }
+:root[data-theme="dark"] { --din-fill: var(--node); --din-line: var(--tx); }
+:root[data-theme="light"] body.din .viewport { background-color: #fff; }
+body.din .legend { display: none; }
+body.din .port { opacity: 0; }
+body.din .node:hover .port { opacity: 1; }
+body.din .edge, body.din .edge[class*=" "]:not(.tmp) { stroke: var(--din-line) !important; stroke-width: 1.5; }
+body.din .edge.sel { stroke: var(--acc) !important; stroke-width: 3; }
+.edges marker path { fill: var(--din-line); }
+/* Nur die Form selbst ist sicht- und anklickbar (Füllung bleibt auch im Dunkelmodus weiß) */
+.node.din { background: none !important; border: 0 !important; box-shadow: none !important; outline: 0; border-radius: 0; pointer-events: none; -webkit-tap-highlight-color: transparent; font-family: "DIN 1451 Mittelschrift", "DIN Next", "Arial Narrow", Arial, sans-serif; color: var(--din-line); }
+.node.din .shape { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.node.din .shape * { pointer-events: all; cursor: move; fill: var(--din-fill); stroke: var(--din-line); }
+.node.din.sel .shape * { stroke: var(--acc); stroke-width: 3; }
+.node.din .dtxt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 22px; line-height: 1.2; pointer-events: none; }
+.node.din .nin { pointer-events: auto; width: 100%; height: 18px; margin: 2px 0 0; text-align: center; border: 0; border-bottom: 1px solid var(--din-line); border-radius: 0; background: none; color: var(--din-line); }
+.node.din .port { pointer-events: auto; }
+.node.din .pl { position: absolute; font-size: 10px; color: var(--tx); pointer-events: none; }
+.node.din .cmt { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 14px; padding-left: 6px; border-left: 1.5px solid var(--mut); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--mut); pointer-events: none; }
+.node.din .cmt:empty { display: none; }
+
+/* ---------- Datenfluss-Animation ---------- */
+.dot circle { fill: var(--t, var(--acc)); stroke: var(--panel); stroke-width: 1.5; }
+.dot text { font-size: 11px; font-weight: 600; fill: var(--tx); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
+.running .node:not(.done) .nval { visibility: hidden; }
+.node.fire { box-shadow: 0 0 0 3px var(--acc); }
+.node.din.fire .shape * { stroke: var(--acc); stroke-width: 3; }
+
+/* ---------- Geschwindigkeitsregler ---------- */
+.runbar { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.spd { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
+.spd input { width: 96px; padding: 0; accent-color: var(--acc); }
+.spd span { min-width: 30px; text-align: right; }
