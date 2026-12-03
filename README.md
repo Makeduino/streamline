@@ -1,7 +1,7 @@
 <a href="https://makeduino.github.io/datenflusswerkstatt">Datenfluss Werkstatt Web</a>
 <p>Vielen Dank an
-<a href="https://www.github.com/MayPrinting">@MayPrinting</a> 
-für das Grundgerüst!
+<a href="https://www.github.com/Makeduino">@Makeduino</a> 
+für die Mitarbeit.
 </p>
 
 # Datenfluss-Werkstatt
