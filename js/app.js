@@ -11,6 +11,7 @@
     tabs: [{ id: 'main', name: 'Hauptdiagramm', nodes: [], edges: [] }],
   });
   const LS = 'dfw.state';
+  const PROJECTS_LS = 'dfw.projects', PROJECT_ID_LS = 'dfw.currentProject';
   const NAMES = { input: 'Eingabe', output: 'Ausgabe', split: 'Verteiler', cell: 'Zellbezug', range: 'Bereich' };
   const DESC = {
     input: 'Ein Wert (Zahl, Text, WAHR/FALSCH). In Funktionen wird er zum Parameter.',
@@ -19,9 +20,9 @@
     cell: 'Liest eine Zelle der Tabelle, z. B. A1.',
     range: 'Liest einen Zellbereich, z. B. A1:B5.',
   };
-  const COLS = 10, ROWS = 50, NW = 176;
+  const COLS = 26, ROWS = 50, NW = 176;
   let S = fresh(), sel = null, LAST = {}, CC = {}, depth = 0, drag = null, dragSpec = null;
-  let undo = [], redo = [], typing = false, saveT = 0, SC = 'A1', fnSig = '';
+  let undo = [], redo = [], typing = false, saveT = 0, SC = 'A1', fnSig = '', currentProjectId = uid();
   const hidden = new Set(), ptrs = new Map();
   const cur = () => S.tabs.find((t) => t.id === S.active) || S.tabs[0];
   const byId = (t, id) => t.nodes.find((n) => n.id === id);
@@ -36,7 +37,7 @@
     const u = s.toUpperCase();
     if (u === 'WAHR') return true;
     if (u === 'FALSCH') return false;
-    return s.length > 1 && s[0] === '"' && s.endsWith('"') ? s.slice(1, -1) : s;
+    return s.length > 1 && s[0] === '"' && s.endsWith('"') ? s.slice(1, -1).replace(/""/g, '"') : s;
   };
   const colN = (s) => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
   const colL = (n) => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
@@ -432,8 +433,56 @@
   }
   const doUndo = () => { if (undo.length) { redo.push(snap()); restore(undo.pop()); } };
   const doRedo = () => { if (redo.length) { undo.push(snap()); restore(redo.pop()); } };
-  const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { say('Autosave nicht möglich'); } };
+  const save = () => {
+    try { localStorage.setItem(LS, JSON.stringify(S)); localStorage.setItem(PROJECT_ID_LS, currentProjectId); }
+    catch (e) { say('Autosave nicht möglich'); }
+  };
   const later = () => { clearTimeout(saveT); saveT = setTimeout(save, 300); };
+  function archivedProjects() {
+    const raw = localStorage.getItem(PROJECTS_LS);
+    if (!raw) return [];
+    const items = JSON.parse(raw);
+    if (!Array.isArray(items)) fail('Projektarchiv ist ungültig');
+    return items;
+  }
+  function renderProjectsMenu() {
+    const projects = archivedProjects();
+    $('projects').querySelector('.menu-list').innerHTML = projects.length
+      ? projects.map((project) => `<button type="button" data-project="${esc(project.id)}">${esc(project.name || 'Unbenanntes Projekt')}</button>`).join('')
+      : '<span class="menu-empty">Keine weiteren Projekte</span>';
+  }
+  function archiveCurrentProject() {
+    const projects = archivedProjects();
+    const saved = { id: currentProjectId, name: S.name, state: JSON.parse(JSON.stringify(S)) };
+    const index = projects.findIndex((project) => project.id === currentProjectId);
+    if (index < 0) projects.unshift(saved); else projects[index] = saved;
+    localStorage.setItem(PROJECTS_LS, JSON.stringify(projects));
+    renderProjectsMenu();
+  }
+  function startImportedProject(name, state) {
+    if (state && (!Array.isArray(state.tabs) || !state.tabs.length)) fail('Keine gültige Datenfluss-Datei');
+    archiveCurrentProject();
+    if (state) load(state);
+    else {
+      S = fresh();
+      undo = []; redo = []; sel = null; SC = 'A1';
+    }
+    S.name = name || S.name;
+    currentProjectId = uid();
+    localStorage.setItem(PROJECT_ID_LS, currentProjectId);
+  }
+  function switchProject(id) {
+    const target = archivedProjects().find((project) => project.id === id);
+    if (!target || !target.state || !Array.isArray(target.state.tabs) || !target.state.tabs.length) fail('Gespeichertes Projekt nicht gefunden oder ungültig');
+    archiveCurrentProject();
+    load(target.state);
+    currentProjectId = target.id;
+    localStorage.setItem(PROJECTS_LS, JSON.stringify(archivedProjects().filter((project) => project.id !== id)));
+    localStorage.setItem(PROJECT_ID_LS, currentProjectId);
+    save(); draw(); fit(); renderProjectsMenu();
+    $('projects').open = false;
+    say('Projekt geöffnet: ' + S.name);
+  }
   function load(o) {
     if (!o || !Array.isArray(o.tabs) || !o.tabs.length) fail('Keine gültige Datenfluss-Datei');
     S = { ...fresh(), ...o };
@@ -497,8 +546,8 @@
     const ttl = n.type === 'fn' ? n.fn : n.type === 'input' && n.label ? n.label : NAMES[n.type];
     const ico = n.type === 'fn' ? (n.fn.length < 3 ? n.fn : 'ƒ') : { input: '123', output: '▶', split: '●', cell: 'A1', range: 'A:A' }[n.type];
     let rows = '', ports = '';
-    if (n.type === 'input') rows = `<div class="row"><input class="nin" data-f="val" value="${esc(n.val)}" aria-label="Wert"></div>`;
-    else if (n.type === 'cell' || n.type === 'range') rows = `<div class="row"><input class="nin" data-f="ref" value="${esc(n.ref)}" aria-label="Bezug"></div><div class="row nval"></div>`;
+    if (n.type === 'input') rows = `<div class="row input-row"><input class="nin" data-f="val" value="${esc(n.val)}" aria-label="Wert"></div>`;
+    else if (n.type === 'cell' || n.type === 'range') rows = `<div class="row input-row"><input class="nin" data-f="ref" value="${esc(n.ref)}" aria-label="Bezug"></div><div class="row nval"></div>`;
     else {
       for (let i = 0; i < np; i++) {
         const lb = n.type === 'fn' ? (f && f.params ? f.params[i] : n.fn === 'WENN' ? ['Bedingung', 'dann', 'sonst'][i] : 'abcdefgh'[i]) : n.type === 'output' ? 'Ergebnis' : 'Wert';
@@ -571,7 +620,10 @@
     if (sig !== fnSig) { fnSig = sig; palette(); }
     const t = cur();
     $('name').value = S.name;
-    document.body.classList.toggle('din', din()); $('dsn').value = S.style || 'std';
+    const design = S.style || 'std';
+    document.body.classList.toggle('din', din());
+    $('dsn').querySelector('.menu-label').textContent = design === 'din' ? 'Design: DIN 66001' : 'Design: Standard';
+    $('dsn').querySelectorAll('[data-design]').forEach((option) => option.setAttribute('aria-pressed', String(option.dataset.design === design)));
     tabs();
     W.querySelectorAll('.node').forEach((e) => e.remove());
     W.insertAdjacentHTML('beforeend', t.nodes.map((n) => nodeHtml(t, n)).join(''));
@@ -724,7 +776,7 @@
     const node = t.closest('.node'), id = node && node.dataset.id, cn = cur();
     if (t.closest('.hit')) return select({ k: 'e', id: t.closest('.hit').dataset.e });
     if (t.matches('input')) return select({ k: 'n', id });
-    if (t.closest('.port.out')) { drag = { k: 'wire', id }; return; }
+    if (t.closest('.port.out')) { e.preventDefault(); VP.classList.add('wiring'); drag = { k: 'wire', id }; return; }
     if (node) {
       select({ k: 'n', id });
       if (t.closest('.nhead,.dtxt,.shape')) { const n = byId(cn, id); drag = { k: 'node', n, el: node, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false }; }
@@ -755,13 +807,18 @@
       drawEdges(`<path class="edge tmp" d="M${x1} ${y1}C${x1 + d} ${y1},${x - d} ${y},${x} ${y}"/>`);
     }
   });
-  window.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); if (drag && drag.k === 'pinch') drag = null; });
+  window.addEventListener('pointercancel', (e) => {
+    ptrs.delete(e.pointerId);
+    if (drag && drag.k === 'wire') { drag = null; VP.classList.remove('wiring'); drawEdges(); }
+    else if (drag && drag.k === 'pinch') drag = null;
+  });
   window.addEventListener('pointerup', (e) => {
     ptrs.delete(e.pointerId);
     if (!drag) return;
     const d = drag; drag = null;
     if (d.k === 'pinch') return;
     if (d.k === 'wire') {
+      VP.classList.remove('wiring');
       const p = document.elementFromPoint(e.clientX, e.clientY), port = p && p.closest('.port.in'), nd = port && port.closest('.node');
       if (nd && nd.dataset.id !== d.id) {
         const t = cur(), i = +port.dataset.i;
@@ -784,6 +841,10 @@
   });
   W.addEventListener('change', () => { typing = false; draw(); });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const menu = document.querySelector('.menu[open]');
+      if (menu) { menu.open = false; menu.querySelector('summary').focus(); e.preventDefault(); return; }
+    }
     const k = e.key.toLowerCase(), typingNow = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if ((e.ctrlKey || e.metaKey) && k === 'z' && !typingNow) { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y' && !typingNow) { e.preventDefault(); doRedo(); }
@@ -828,38 +889,277 @@
   $('bRedo').onclick = doRedo;
   $('name').onchange = (e) => { push(); S.name = e.target.value.trim() || 'Mein Datenfluss'; later(); };
   $('bNew').onclick = () => { if (confirm('Neues, leeres Projekt beginnen?')) { const st = S.style; S = fresh(); S.style = st; undo = []; redo = []; sel = null; draw(); } };
+  $('projects').addEventListener('click', (e) => {
+    const option = e.target.closest('[data-project]');
+    if (!option) return;
+    try { switchProject(option.dataset.project); }
+    catch (error) { say('Projektwechsel fehlgeschlagen: ' + error.message); }
+  });
   $('bSave').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify({ dfw: 1, ...S }, null, 2)], { type: 'application/json' }));
     a.download = S.name.replace(/[^\wÄÖÜäöüß-]+/g, '_') + '.json';
     a.click(); URL.revokeObjectURL(a.href); say('Exportiert');
   };
-  $('bOpen').onclick = () => $('file').click();
-  $('file').onchange = (e) => {
+  document.querySelector('.import-menu').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-import]');
+    if (!button) return;
+    const input = $('file'), kind = button.dataset.import;
+    input.dataset.import = kind;
+    input.accept = kind === 'dfw' ? '.json,application/json' : kind === 'xlsx' ? '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : '.csv,.tsv,.txt,text/csv,text/tab-separated-values';
+    document.querySelector('.import-menu').open = false;
+    input.click();
+  });
+  $('file').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
-    f.text().then((s) => { load(JSON.parse(s)); draw(); fit(); say('Geöffnet: ' + f.name); }).catch((x) => say('Fehler: ' + x.message));
-    e.target.value = '';
+    const kind = e.target.dataset.import;
+    try {
+      if (kind === 'dfw') {
+        const state = JSON.parse(await f.text()), name = state.name || f.name.replace(/\.[^.]+$/, '');
+        startImportedProject(name, state);
+        draw(); fit(); save(); renderProjectsMenu(); say('Geöffnet: ' + f.name);
+      } else {
+        const workbook = kind === 'xlsx' ? await readXlsx(f) : { rows: parseDelimited(await f.text(), f.name), formulas: [] };
+        importRows(workbook.rows, f.name, workbook.formulas);
+      }
+    } catch (x) { say('Importfehler: ' + x.message); }
+    finally { e.target.value = ''; }
   };
-  EX.forEach((x, i) => $('examples').add(new Option(x.n, i)));
-  $('examples').onchange = (e) => { if (e.target.value !== '') example(+e.target.value); e.target.value = ''; };
-  $('bTheme').onclick = () => {
-    const d = document.documentElement, v = d.dataset.theme === 'dark' ? 'light' : 'dark';
-    d.dataset.theme = v;
-    try { localStorage.setItem('dfw.theme', v); } catch (x) { /* ignorieren */ }
-  };
-  $('dsn').onchange = (e) => {
-    push(); S.style = e.target.value; sel = null;
+  $('examples').querySelector('.menu-list').innerHTML = EX.map((x, i) => `<button type="button" data-example="${i}">${esc(x.n)}</button>`).join('');
+  $('examples').addEventListener('click', (e) => {
+    const option = e.target.closest('[data-example]');
+    if (!option) return;
+    $('examples').open = false;
+    $('examples').querySelector('.menu-label').textContent = 'Beispiele…';
+    example(+option.dataset.example);
+  });
+  document.querySelector('.theme-menu').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-theme-choice]');
+    if (!button) return;
+    const theme = button.dataset.themeChoice;
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('dfw.theme', theme); } catch (x) { /* ignorieren */ }
+    document.querySelector('.theme-menu').open = false;
+  });
+  $('dsn').addEventListener('click', (e) => {
+    const option = e.target.closest('[data-design]');
+    if (!option) return;
+    $('dsn').open = false;
+    if (option.dataset.design === (S.style || 'std')) return;
+    push(); S.style = option.dataset.design; sel = null;
     S.tabs.forEach((t) => { if (din()) dinFix(t); tidy(t); });
     say(din() ? 'DIN 66001: Diagramm normgerecht ausgerichtet' : 'Standarddesign'); draw(); fit();
-  };
+  });
+  document.addEventListener('click', (e) => {
+    const targetMenu = e.target.closest('.menu');
+    document.querySelectorAll('.menu[open]').forEach((menu) => {
+      if (menu !== targetMenu) menu.open = false;
+    });
+  });
   $('bPdf').onclick = exportPdf;
-  $('bHelp').onclick = () => alert('Datenfluss-Werkstatt\n\n• Baustein links anklicken oder ins Diagramm ziehen\n• Vom rechten Punkt eines Bausteins zum linken Punkt eines anderen ziehen\n• Hintergrund ziehen = verschieben, Mausrad = zoomen\n• Entf löscht, Strg+Z / Strg+Y macht rückgängig / wiederholt\n• „+ Funktion“ legt eine eigene Funktion an; Eingaben = Parameter, Ausgabe = Ergebnis\n• Tabelle unten: Formeln mit = (z. B. =SUMME(A1:A3))\n• Design „DIN 66001“ (Auswahl oben): genormte Sinnbilder, Ablauf von oben nach unten, ein Ausgang je Sinnbild (Verteiler werden automatisch eingefügt)\n• PDF: exportiert das aktuelle Diagramm als Vektor-PDF (A4 quer)\n• Alles wird automatisch im Browser gespeichert; Speichern/Öffnen nutzt JSON-Dateien.');
+  $('bHelp').onclick = () => alert('Datenfluss-Werkstatt\n\n• Baustein links anklicken oder ins Diagramm ziehen\n• Vom rechten Punkt eines Bausteins zum linken Punkt eines anderen ziehen\n• Hintergrund ziehen = verschieben, Mausrad = zoomen\n• Entf löscht, Strg+Z / Strg+Y macht rückgängig / wiederholt\n• „+ Funktion“ legt eine eigene Funktion an; Eingaben = Parameter, Ausgabe = Ergebnis\n• Tabelle unten: Formeln mit = (z. B. =SUMME(A1:A3)); Tabellenimport über „Importieren“\n• „Farben“ wählt zwischen hellen und dunklen Farbschemas\n• Design „DIN 66001“ (Auswahl oben): genormte Sinnbilder, Ablauf von oben nach unten, ein Ausgang je Sinnbild (Verteiler werden automatisch eingefügt)\n• PDF: exportiert das aktuelle Diagramm als Vektor-PDF (A4 quer)\n• Alles wird automatisch im Browser gespeichert; Speichern/Importieren nutzt Datenfluss-Dateien.');
 
   /* ---------- Tabelle ---------- */
   let g = '<tr><th></th>' + Array.from({ length: COLS }, (_, c) => `<th>${colL(c + 1)}</th>`).join('') + '</tr>';
   for (let r = 1; r <= ROWS; r++) g += `<tr><td>${r}</td>${Array.from({ length: COLS }, (_, c) => `<td data-a="${colL(c + 1)}${r}"></td>`).join('')}</tr>`;
   $('grid').innerHTML = g;
+  function parseDelimited(text, filename) {
+    const source = text.replace(/^\uFEFF/, '');
+    const firstLine = source.split(/\r\n|\n|\r/, 1)[0] || '';
+    const candidates = filename.toLowerCase().endsWith('.tsv') ? ['\t'] : [',', ';', '\t'];
+    const count = (line, delimiter) => {
+      let n = 0, quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] === '"') {
+          if (quoted && line[i + 1] === '"') i++;
+          else quoted = !quoted;
+        } else if (!quoted && line[i] === delimiter) n++;
+      }
+      return n;
+    };
+    const delimiter = candidates.reduce((best, d) => count(firstLine, d) > count(firstLine, best) ? d : best);
+    const rows = [], row = [];
+    let field = '', quoted = false;
+    for (let i = 0; i < source.length; i++) {
+      const c = source[i];
+      if (c === '"') {
+        if (quoted && source[i + 1] === '"') { field += '"'; i++; }
+        else quoted = !quoted;
+      } else if (!quoted && c === delimiter) { row.push(field); field = ''; }
+      else if (!quoted && (c === '\n' || c === '\r')) {
+        if (c === '\r' && source[i + 1] === '\n') i++;
+        row.push(field); rows.push([...row]); row.length = 0; field = '';
+      } else field += c;
+    }
+    if (quoted) fail('Die CSV-Datei enthält ein nicht geschlossenes Anführungszeichen');
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows;
+  }
+  const EXCEL_FN = {
+    SUM: 'SUMME', AVERAGE: 'MITTELWERT', COUNT: 'ANZAHL', COUNTA: 'ANZAHL2', PRODUCT: 'PRODUKT',
+    IF: 'WENN', ROUND: 'RUNDEN', ROUNDUP: 'AUFRUNDEN', ROUNDDOWN: 'ABRUNDEN', SQRT: 'WURZEL',
+    POWER: 'POTENZ', MOD: 'REST', AND: 'UND', OR: 'ODER', XOR: 'XODER', NOT: 'NICHT',
+    LEFT: 'LINKS', RIGHT: 'RECHTS', MID: 'TEIL', LEN: 'LÄNGE', UPPER: 'GROSS', LOWER: 'KLEIN',
+    TRIM: 'GLÄTTEN', CONCAT: 'VERKETTEN', CONCATENATE: 'VERKETTEN', VALUE: 'WERT',
+    ISNUMBER: 'ISTZAHL', ISTEXT: 'ISTTEXT', TODAY: 'HEUTE', NOW: 'JETZT',
+    YEAR: 'JAHR', MONTH: 'MONAT', DAY: 'TAG', DATE: 'DATUM',
+  };
+  function calcFormula(expression, sheetName) {
+    let source = String(expression || '').trim().replace(/^=/, '');
+    const sheetRef = /'((?:[^']|'')+)'!(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)/gi;
+    source = source.replace(sheetRef, (full, quotedName, ref) => quotedName.replace(/''/g, "'") === sheetName ? ref : full);
+    const unquotedSheetRef = /([A-Za-z_][A-Za-z0-9_. ]*)!(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)/g;
+    source = source.replace(unquotedSheetRef, (full, name, ref) => name.trim() === sheetName ? ref : full);
+    let result = '';
+    for (let i = 0; i < source.length;) {
+      const c = source[i];
+      if (c === '"') {
+        let end = i + 1;
+        while (end < source.length) {
+          if (source[end] === '"' && source[end + 1] === '"') end += 2;
+          else if (source[end] === '"') { end++; break; }
+          else end++;
+        }
+        result += source.slice(i, end); i = end; continue;
+      }
+      if (/\d/.test(c)) {
+        const number = /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(source.slice(i));
+        if (number) { result += number[0].replace('.', ','); i += number[0].length; continue; }
+      }
+      if (/[A-Za-z_]/.test(c)) {
+        const word = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(source.slice(i))[0], upper = word.toUpperCase();
+        let next = i + word.length;
+        while (/\s/.test(source[next] || '')) next++;
+        const call = source[next] === '(';
+        if (upper === 'TRUE' || upper === 'FALSE') {
+          result += upper === 'TRUE' ? 'WAHR' : 'FALSCH';
+          i = call && source.slice(next, next + 2) === '()' ? next + 2 : i + word.length;
+          continue;
+        }
+        result += call ? (EXCEL_FN[upper] || (FN[upper] ? upper : word)) : word;
+        i += word.length; continue;
+      }
+      result += c === ',' ? ';' : c;
+      i++;
+    }
+    return '=' + result;
+  }
+  function importRows(rows, filename, formulas = []) {
+    if (!rows.length) fail('Die Datei enthält keine Tabellenwerte');
+    const name = filename.replace(/\.[^.]+$/, '') || filename;
+    startImportedProject(name);
+    S.cells = {};
+    CC = {};
+    let count = 0;
+    rows.slice(0, ROWS).forEach((row, r) => row.slice(0, COLS).forEach((value, c) => {
+      const text = String(value ?? '');
+      if (text !== '') {
+        S.cells[colL(c + 1) + (r + 1)] = text;
+        count++;
+      }
+    }));
+    const graphs = [], unsupported = [];
+    formulas.forEach(({ ref, expression, sheetName }) => {
+      try {
+        const term = calcFormula(expression, sheetName);
+        const graph = { nodes: [], edges: [] };
+        build(graph, term);
+        S.cells[ref] = term;
+        graphs.push(graph);
+      } catch (error) {
+        unsupported.push(`${ref}: ${error.message}`);
+      }
+    });
+    const t = cur();
+    graphs.forEach((graph) => {
+      const dy = t.nodes.length ? Math.max(...t.nodes.map((node) => node.y + sh(t, node))) + 40 : 0;
+      graph.nodes.forEach((node) => { node.y += dy; });
+      t.nodes.push(...graph.nodes); t.edges.push(...graph.edges);
+    });
+    if (t.nodes.length) { if (din()) dinFix(t); tidy(t); }
+    $('fx').value = S.cells[SC] ?? '';
+    draw(); fit(); save(); renderProjectsMenu();
+    const truncated = rows.length > ROWS || rows.some((row) => row.length > COLS);
+    const formulaStatus = formulas.length ? `; ${graphs.length}/${formulas.length} Formeln als Diagramm` : '';
+    const errorStatus = unsupported.length ? `; nicht unterstützt: ${unsupported.slice(0, 5).join(', ')}` : '';
+    say(`${count} Tabellenwerte in neuem Projekt importiert${formulaStatus}${errorStatus}${truncated ? ' (auf A–Z und 50 Zeilen begrenzt)' : ''}`);
+  }
+  async function readXlsx(file) {
+    if (file.size > 50 * 1024 * 1024) fail('Die XLSX-Datei ist größer als 50 MB');
+    const bytes = new Uint8Array(await file.arrayBuffer()), view = new DataView(bytes.buffer);
+    let end = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    }
+    if (end < 0) fail('Ungültige oder beschädigte XLSX-Datei');
+    const entries = new Map(), total = view.getUint16(end + 10, true), centralAt = view.getUint32(end + 16, true);
+    if (total > 5000) fail('Die XLSX-Datei enthält zu viele Bestandteile');
+    let offset = centralAt;
+    for (let i = 0; i < total; i++) {
+      if (view.getUint32(offset, true) !== 0x02014b50) fail('Ungültiges XLSX-Verzeichnis');
+      const method = view.getUint16(offset + 10, true), compressedSize = view.getUint32(offset + 20, true), size = view.getUint32(offset + 24, true);
+      const nameLength = view.getUint16(offset + 28, true), extraLength = view.getUint16(offset + 30, true), commentLength = view.getUint16(offset + 32, true);
+      const localAt = view.getUint32(offset + 42, true);
+      const name = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+      entries.set(name, { method, compressedSize, size, localAt });
+      offset += 46 + nameLength + extraLength + commentLength;
+    }
+    const readEntry = async (name) => {
+      const entry = entries.get(name);
+      if (!entry) return null;
+      if (entry.size > 50 * 1024 * 1024) fail('Ein Tabellenblatt ist größer als 50 MB');
+      const at = entry.localAt;
+      if (view.getUint32(at, true) !== 0x04034b50) fail('Ungültiger XLSX-Bestandteil');
+      const dataAt = at + 30 + view.getUint16(at + 26, true) + view.getUint16(at + 28, true);
+      const compressed = bytes.slice(dataAt, dataAt + entry.compressedSize);
+      if (entry.method === 0) return new TextDecoder().decode(compressed);
+      if (entry.method !== 8 || typeof DecompressionStream === 'undefined') fail('Dieser Browser kann die XLSX-Komprimierung nicht öffnen');
+      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      const output = new Uint8Array(await new Response(stream).arrayBuffer());
+      if (output.length !== entry.size) fail('Beschädigter XLSX-Bestandteil');
+      return new TextDecoder().decode(output);
+    };
+    const xml = (text) => {
+      const doc = new DOMParser().parseFromString(text, 'application/xml');
+      if (doc.querySelector('parsererror')) fail('Ungültige XML-Daten in der XLSX-Datei');
+      return doc;
+    };
+    const workbookText = await readEntry('xl/workbook.xml');
+    if (!workbookText) fail('Die Datei enthält keine XLSX-Arbeitsmappe');
+    const workbook = xml(workbookText), sheet = workbook.getElementsByTagNameNS('*', 'sheet')[0];
+    if (!sheet) fail('Die Arbeitsmappe enthält kein Tabellenblatt');
+    const sheetName = sheet.getAttribute('name') || 'Tabelle1';
+    const relationId = sheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || sheet.getAttribute('r:id');
+    const relText = await readEntry('xl/_rels/workbook.xml.rels');
+    if (!relText) fail('Die Tabellenblatt-Verknüpfung fehlt');
+    const rels = xml(relText), relation = [...rels.getElementsByTagNameNS('*', 'Relationship')].find((item) => item.getAttribute('Id') === relationId);
+    if (!relation) fail('Das erste Tabellenblatt wurde nicht gefunden');
+    const sheetPath = relation.getAttribute('Target').split('/').reduce((parts, part) => {
+      if (part === '..') parts.pop(); else if (part && part !== '.') parts.push(part);
+      return parts;
+    }, relation.getAttribute('Target').startsWith('/') ? [] : ['xl']).join('/');
+    const sheetText = await readEntry(sheetPath);
+    if (!sheetText) fail('Der Inhalt des Tabellenblatts fehlt');
+    const stringsText = await readEntry('xl/sharedStrings.xml');
+    const shared = stringsText ? [...xml(stringsText).getElementsByTagNameNS('*', 'si')].map((item) => item.textContent || '') : [];
+    const cells = [...xml(sheetText).getElementsByTagNameNS('*', 'c')], rows = [], formulas = [];
+    cells.forEach((cell) => {
+      const match = /^\$?([A-Z]+)\$?(\d+)$/i.exec(cell.getAttribute('r') || '');
+      if (!match) return;
+      const column = colN(match[1].toUpperCase()) - 1, row = Number(match[2]) - 1;
+      if (column >= COLS || row >= ROWS) return;
+      rows[row] ||= [];
+      const type = cell.getAttribute('t'), value = cell.getElementsByTagNameNS('*', 'v')[0]?.textContent ?? '';
+      const expression = cell.getElementsByTagNameNS('*', 'f')[0]?.textContent;
+      if (expression) formulas.push({ ref: match[1].toUpperCase() + match[2], expression, sheetName });
+      if (type === 'inlineStr') rows[row][column] = `"${(cell.getElementsByTagNameNS('*', 'is')[0]?.textContent || '').replace(/"/g, '""')}"`;
+      else if (type === 's') rows[row][column] = `"${(shared[Number(value)] ?? '').replace(/"/g, '""')}"`;
+      else if (type === 'str' || type === 'e') rows[row][column] = `"${value.replace(/"/g, '""')}"`;
+      else rows[row][column] = value;
+    });
+    return { rows, formulas };
+  }
   const pick = (a) => { SC = a; $('ref').value = a; $('fx').value = S.cells[a] ?? ''; refresh(); };
   $('grid').addEventListener('click', (e) => { const td = e.target.closest('td[data-a]'); if (td) pick(td.dataset.a); });
   $('fx').onchange = (e) => {
@@ -875,10 +1175,12 @@
   /* ---------- Start ---------- */
   try {
     const th = localStorage.getItem('dfw.theme');
-    document.documentElement.dataset.theme = th || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.dataset.theme = ({ dark: 'dark-blue', light: 'light-blue' })[th] || th || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark-blue' : 'light-blue');
+    currentProjectId = localStorage.getItem(PROJECT_ID_LS) || currentProjectId;
     const raw = localStorage.getItem(LS);
     if (raw) load(JSON.parse(raw));
   } catch (e) { S = fresh(); }
+  try { renderProjectsMenu(); } catch (e) { say('Projektliste konnte nicht geladen werden: ' + e.message); }
   window.addEventListener('beforeunload', save);
   window.addEventListener('resize', later);
   syncFns(); palette(); draw(); pick('A1');
