@@ -1,7 +1,7 @@
 :root {
   --bg: #f4f5f9; --panel: #ffffff; --line: #d9dce6; --tx: #1c2033; --mut: #5d6479;
   --acc: #3b36d9; --dot: #c3c8d6; --node: #ffffff; --hover: #eceefa;
-  --num: #2563eb; --txt: #c2410c; --bool: #15803d; --rng: #7c3aed; --err: #dc2626;
+  --num: #2563eb; --txt: #15803d; --bool: #1f2937; --rng: #7c3aed; --err: #dc2626;
   --c-input: #0f8f7a; --c-output: #c0152f; --c-split: #334155; --c-cell: #1d5fa8;
   --c-fn: #4f46e5; --c-cf: #9333ea;
   color-scheme: light;
@@ -9,14 +9,14 @@
 :root[data-theme="dark"] {
   --bg: #12141a; --panel: #1a1d26; --line: #2c3040; --tx: #e6e8ef; --mut: #99a1b5;
   --acc: #7c78ff; --dot: #2e3344; --node: #232735; --hover: #272b3b;
-  --num: #60a5fa; --txt: #fb923c; --bool: #4ade80; --rng: #a78bfa; --err: #f87171;
+  --num: #60a5fa; --txt: #4ade80; --bool: #e5e7eb; --rng: #a78bfa; --err: #f87171;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body {
   display: grid;
-  grid-template: auto minmax(0, 1fr) 230px / 230px minmax(0, 1fr) 300px;
+  grid-template: auto minmax(0, 1fr) var(--sh, 230px) auto / var(--cl, 230px) minmax(0, 1fr) var(--cr, 300px);
   font: 13px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
   background: var(--panel); color: var(--tx);
 }
@@ -101,7 +101,7 @@ input, textarea { background: var(--panel); border: 1px solid var(--line); borde
 .zoom { right: 10px; }
 .zoom button { padding: 2px 8px; }
 
-.insp { border-left: 1px solid var(--line); padding: 12px; overflow: auto; }
+.insp { flex: 1; min-width: 0; padding: 14px 12px 12px; overflow: auto; }
 .insp h2 { margin: 0 0 6px; font-size: 15px; }
 .insp h3 { margin: 16px 0 6px; font-size: 11px; color: var(--mut); text-transform: uppercase; }
 .insp p { margin: 4px 0; color: var(--mut); }
@@ -123,7 +123,7 @@ input, textarea { background: var(--panel); border: 1px solid var(--line); borde
 #grid td.cur { outline: 2px solid var(--acc); outline-offset: -2px; }
 
 @media (max-width: 900px) {
-  body { grid-template-columns: 170px minmax(0, 1fr) 220px; }
+  body { --cl: 170px; --cr: 220px; }
   .brand { display: none; }
 }
 
@@ -137,7 +137,7 @@ body.din .port { opacity: 0; }
 body.din .node:hover .port { opacity: 1; }
 body.din .edge, body.din .edge[class*=" "]:not(.tmp) { stroke: var(--din-line) !important; stroke-width: 1.5; }
 body.din .edge.sel { stroke: var(--acc) !important; stroke-width: 3; }
-.edges marker path { fill: var(--din-line); }
+body.din .edges marker path { fill: var(--din-line); }
 /* Nur die Form selbst ist sicht- und anklickbar (Füllung bleibt auch im Dunkelmodus weiß) */
 .node.din { background: none !important; border: 0 !important; box-shadow: none !important; outline: 0; border-radius: 0; pointer-events: none; -webkit-tap-highlight-color: transparent; font-family: "DIN 1451 Mittelschrift", "DIN Next", "Arial Narrow", Arial, sans-serif; color: var(--din-line); }
 .node.din .shape { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -162,3 +162,81 @@ body.din .edge.sel { stroke: var(--acc) !important; stroke-width: 3; }
 .spd { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
 .spd input { width: 96px; padding: 0; accent-color: var(--acc); }
 .spd span { min-width: 30px; text-align: right; }
+
+/* ---------- Logo, Symbolleiste, Seitenleisten, Fußzeile ---------- */
+.logo { height: 28px; width: auto; display: block; }
+.bar button { display: inline-flex; align-items: center; }
+.bi { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-right: 6px; }
+#bGithub .bi { margin: 0; }
+.sidehead { display: flex; gap: 6px; margin-bottom: 8px; }
+.sidehead #search { flex: 1; min-width: 0; margin: 0; }
+.ptog { padding: 2px 8px; line-height: 1.2; }
+.inspw { position: relative; display: flex; min-height: 0; min-width: 0; border-left: 1px solid var(--line); }
+.inspw > .ptog { position: absolute; top: 8px; right: 8px; z-index: 2; }
+.insp h2 { padding-right: 36px; }
+.foot { grid-column: 1 / -1; padding: 4px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mut); text-align: center; }
+.foot a { color: var(--acc); }
+body.hide-side { --cl: 52px; }
+body.hide-side #palette, body.hide-side #search { display: none; }
+body.hide-insp { --cr: 40px; }
+body.hide-insp .insp { display: none; }
+body.hide-sheet { --sh: auto; }
+body.hide-sheet .gridwrap { display: none; }
+body.hide-sheet #tSheet { transform: rotate(-90deg); }
+
+/* ---------- Inspektor ---------- */
+.steps { margin: 4px 0 10px; padding-left: 20px; color: var(--mut); }
+.steps b { color: var(--tx); }
+.rcard, .tcard { position: relative; margin: 6px 0; padding: 7px 40px 7px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.rcard b { color: var(--t, var(--tx)); }
+.tcard small { display: block; color: var(--mut); }
+.tcard code { margin: 0; padding: 0; background: none; }
+.rcard button, .tcard button { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); margin: 0; padding: 4px 6px; }
+.tcall { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tcall[hidden] { display: none; }
+.tcall input { width: 64px; }
+.tcall #tres { color: var(--t, var(--tx)); }
+.tcall .num { --t: var(--num); } .tcall .txt { --t: var(--txt); } .tcall .bool { --t: var(--bool); } .tcall .err { --t: var(--err); }
+.tcall button { padding: 3px 7px; }
+
+/* ---------- Animation: Bedienleiste ---------- */
+.runbar { flex-direction: row; flex-wrap: wrap; align-items: center; left: 50%; right: auto; transform: translateX(-50%); max-width: calc(100% - 24px); gap: 8px; padding: 6px 8px; z-index: 3; }
+.runbar .spd { display: flex; gap: 6px; }
+.runbar .spd input { width: 90px; }
+.runbar .chk { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mut); }
+.runbar .chk input { width: auto; padding: 0; }
+
+/* ---------- Standarddesign: senkrechte Knoten ---------- */
+.edges .m-n path { fill: var(--mut); } .edges .m-num path { fill: var(--num); } .edges .m-txt path { fill: var(--txt); }
+.edges .m-bool path { fill: var(--bool); } .edges .m-rng path { fill: var(--rng); } .edges .m-err path { fill: var(--err); }
+.pill rect { fill: var(--panel); stroke: var(--t, var(--mut)); stroke-width: 1.2; }
+.pill text { font-size: 10.5px; font-weight: 600; fill: var(--t, var(--mut)); text-anchor: middle; }
+.k-const { --k: #64748b; } .k-if { --k: #15803d; }
+.node.std { display: flex; flex-direction: column; border: 0; border-radius: 10px; box-shadow: 0 0 0 1.5px var(--line), 0 1px 4px rgb(0 0 0 / 0.12); }
+.node.std.sel { box-shadow: 0 0 0 2.5px var(--acc); }
+.node.std.fire { box-shadow: 0 0 0 3px var(--acc); }
+.node.std .nhead { height: 22px; padding: 0 8px; justify-content: center; border: 0; border-radius: 10px 10px 0 0; font-size: 11px; background: color-mix(in srgb, var(--k) 18%, var(--node)); color: var(--k); }
+.node.std.k-const .nhead { background: #64748b; color: #fff; }
+.node.std.k-output .nhead { background: var(--c-output); color: #fff; }
+.node.std .nin { width: calc(100% - 12px); margin: auto 6px; height: 20px; text-align: center; font-weight: 700; }
+.node.std .nval { margin: 0 6px 5px; height: 18px; line-height: 18px; text-align: center; font-weight: 700; color: var(--t, var(--tx)); }
+.node.std .nval.eq::before { content: "= "; color: var(--mut); }
+.node.std.k-output .nval { margin: auto 6px; background: color-mix(in srgb, var(--c-output) 10%, var(--node)); border-radius: 5px; height: 24px; line-height: 24px; }
+.node.std.k-fn, .node.std.k-cf, .node.std.k-if { border-radius: 14px; background: color-mix(in srgb, var(--k) 9%, var(--node)); box-shadow: 0 0 0 1.5px var(--k); }
+.node.std.k-fn.sel, .node.std.k-cf.sel, .node.std.k-if.sel { box-shadow: 0 0 0 3px var(--acc); }
+.node.std.k-split { border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 2px var(--tx); }
+.node.std .fname { position: absolute; inset: 14px 0 0; display: grid; place-items: center; font-weight: 700; color: var(--k); pointer-events: none; }
+.node.std .pl2 { position: absolute; top: 4px; transform: translateX(-50%); font-size: 10px; color: var(--mut); white-space: nowrap; pointer-events: none; }
+.node.std .xdel { position: absolute; top: -9px; right: -9px; width: 18px; height: 18px; display: none; place-items: center; border-radius: 50%; background: #dc2626; color: #fff; font: 700 13px/1 system-ui; font-style: normal; cursor: pointer; }
+.node.std.sel .xdel { display: grid; }
+.wsw { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.wsw line { stroke: var(--mut); stroke-width: 2; display: inline; }
+.wsw .bl { stroke: var(--tx); }
+.wsw .lv { display: none; stroke: var(--tx); stroke-width: 3.5; stroke-linecap: round; }
+.wsw[data-a="1"] .l1, .wsw[data-a="2"] .l2 { display: inline; }
+.wsw .k1, .wsw .k2 { fill: var(--node); stroke: var(--mut); stroke-width: 2; }
+.wsw[data-a="1"] .k1, .wsw[data-a="2"] .k2 { fill: var(--tx); stroke: var(--tx); }
+.wsw[data-a="1"] .b1, .wsw[data-a="2"] .b2 { stroke: var(--tx); stroke-width: 2.5; }
+.wsw .pv { fill: var(--tx); }
+.node.std .cv { position: absolute; transform: translateX(-50%); padding: 1px 10px; border-radius: 12px; background: var(--tx); color: var(--panel); font-size: 11px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.node.std .wl { position: absolute; right: 12px; bottom: 6px; font-size: 13px; font-weight: 800; color: var(--k); pointer-events: none; }
