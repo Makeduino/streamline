@@ -1,8 +1,7 @@
-<a href="https://makeduino.github.io/datenflusswerkstatt">Datenfluss Werkstatt Web</a>
-<p>Vielen Dank an
-<a href="https://www.github.com/MayPrinting">@MayPrinting</a> 
-für das Grundgerüst!
-</p>
+<p align="center"><img src="img/logo.png" alt="Datenfluss-Werkstatt Logo" width="180"></p>
+Danke an @Mayprinting für das Grundgerüst
+
+Die Website ist über Github Pages online -> Link in der Sidebar
 
 # Datenfluss-Werkstatt
 
@@ -18,6 +17,8 @@ Eine Web-App, mit der sich Formeln und Berechnungen als **Datenflussdiagramm** z
 - **Eigene Funktionen:** Ein Diagramm als Funktion speichern (Eingaben = Parameter, Ausgabe = Rückgabewert) und in anderen Diagrammen verwenden – auch rekursiv.
 - **Datenfluss-Animation:** Kleine Punkte fahren in zeitlich sinnvoller Reihenfolge über die Linien und zeigen den gerade transportierten Wert. Die Geschwindigkeit lässt sich per Regler anpassen.
 - **Projektverwaltung:** Rückgängig/Wiederholen, automatisches Speichern im Browser, Speichern/Öffnen als JSON-Datei, Beispiele.
+- **Animation:** Schritt-für-Schritt oder fortlaufend, mit Geschwindigkeitsregler; Werte werden auf den Linien als Blasen angezeigt (abschaltbar).
+- **Testaufruf** für eigene Funktionen, Ergebnis- und Term-Karten mit Kopierfunktion, Ausfüllen (↓ →) in der Tabelle.
 - **Hell- und Dunkelmodus.**
 
 ## Design „DIN 66001“
@@ -59,6 +60,9 @@ Es gibt nichts zu installieren:
 ├── index.html
 ├── css/
 │   └── style.css
+├── img/
+│   ├── logo.png
+│   └── favicon.png
 └── js/
     ├── functions.js   # Funktionsbibliothek (Calc-Funktionen, deutsch)
     └── app.js         # Editor, Auswertung, DIN-Design, PDF-Export, Animation
