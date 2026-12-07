@@ -1,9 +1,9 @@
-<p align="center"><img src="img/logo.png" alt="Datenfluss-Werkstatt Logo" width="180"></p>
+<p align="center"><img src="img/logo.png" alt="Streamline Logo" width="180"></p>
 Danke an @Mayprinting für das Grundgerüst
 
 Die Website ist über Github Pages online -> Link in der Sidebar
 
-# Datenfluss-Werkstatt
+# Streamline
 
 Eine Web-App, mit der sich Formeln und Berechnungen als **Datenflussdiagramm** zusammenklicken lassen – mit den Funktionsnamen und der Syntax von LibreOffice Calc (deutsch). Läuft komplett im Browser, ohne Build-Schritt und ohne Abhängigkeiten.
 
