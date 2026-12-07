@@ -11,9 +11,10 @@
     tabs: [{ id: 'main', name: 'Hauptdiagramm', nodes: [], edges: [] }],
   });
   const LS = 'dfw.state';
-  const NAMES = { input: 'Eingabe', output: 'Ausgabe', split: 'Verteiler', cell: 'Zellbezug', range: 'Bereich' };
+  const NAMES = { input: 'Eingabe', const: 'Konstante', output: 'Ausgabe', split: 'Verteiler', cell: 'Zellbezug', range: 'Bereich' };
   const DESC = {
     input: 'Ein Wert (Zahl, Text, WAHR/FALSCH). In Funktionen wird er zum Parameter.',
+    const: 'Ein fester Wert (Zahl, Text, WAHR/FALSCH).',
     output: 'Zeigt das Ergebnis. In Funktionen ist sie der Rückgabewert.',
     split: 'Gibt einen Wert an mehrere Bausteine weiter.',
     cell: 'Liest eine Zelle der Tabelle, z. B. A1.',
@@ -22,7 +23,8 @@
   const COLS = 10, ROWS = 50, NW = 176;
   let S = fresh(), sel = null, LAST = {}, CC = {}, depth = 0, drag = null, dragSpec = null;
   let undo = [], redo = [], typing = false, saveT = 0, SC = 'A1', fnSig = '';
-  const hidden = new Set(), ptrs = new Map();
+  const hidden = new Set(), ptrs = new Map(), TC = {};
+  let showVals = true, RUN = null;
   const cur = () => S.tabs.find((t) => t.id === S.active) || S.tabs[0];
   const byId = (t, id) => t.nodes.find((n) => n.id === id);
   const say = (m) => { $('msg').textContent = m; clearTimeout(say.t); say.t = setTimeout(() => ($('msg').textContent = ''), 4000); };
@@ -134,7 +136,7 @@
   const inOrder = (t) => t.nodes.filter((n) => n.type === 'input').sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.id);
   const hiPort = (t, n) => t.edges.reduce((m, e) => (e.to === n.id ? Math.max(m, e.port + 1) : m), 0);
   function portN(t, n) {
-    if (['input', 'cell', 'range'].includes(n.type)) return 0;
+    if (['input', 'const', 'cell', 'range'].includes(n.type)) return 0;
     if (n.type !== 'fn') return 1;
     const f = FN[n.fn];
     if (!f) return Math.max(1, hiPort(t, n));
@@ -153,6 +155,7 @@
     const t = cx.tab;
     const src = (i) => { const e = t.edges.find((x) => x.to === n.id && x.port === i); return e && byId(t, e.from); };
     switch (n.type) {
+      case 'const': return parseLit(n.val);
       case 'input': return cx.args ? cx.args[cx.order.indexOf(n.id)] : parseLit(n.val);
       case 'output': case 'split': { const s = src(0); return s ? ev(cx, s) : fail('#NV!'); }
       case 'cell': return cellVal(n.ref || 'A1');
@@ -193,6 +196,7 @@
     const arg = (i) => { const e = t.edges.find((x) => x.to === n.id && x.port === i); return e ? termOf(t, byId(t, e.from), seen) : ''; };
     switch (n.type) {
       case 'input': return n.label || lit(parseLit(n.val));
+      case 'const': return lit(parseLit(n.val));
       case 'cell': case 'range': return n.ref;
       case 'output': case 'split': return arg(0);
       default: {
@@ -205,34 +209,50 @@
   const strip = (s) => (s[0] === '(' && s.endsWith(')') && !s.slice(1, -1).includes('(') ? s.slice(1, -1) : s);
   const hgt = (t, n) => 40 + 24 * (portN(t, n) + (n.type === 'input' ? 1 : n.type === 'cell' || n.type === 'range' ? 2 : 1));
   function tidy(t) {
-    const L = {};
-    const lay = (n, s = new Set()) => {
-      if (L[n.id] != null) return L[n.id];
-      if (s.has(n.id)) return 0;
-      s.add(n.id);
-      const ins = t.edges.filter((e) => e.to === n.id && byId(t, e.from));
-      return (L[n.id] = ins.length ? 1 + Math.max(...ins.map((e) => lay(byId(t, e.from), s))) : 0);
+    if (!t.nodes.length) return;
+    const ok = (e) => byId(t, e.from) && byId(t, e.to);
+    const outs = (n) => t.edges.filter((e) => e.from === n.id && ok(e)), ins = (n) => t.edges.filter((e) => e.to === n.id && ok(e));
+    const H = {};
+    const hh = (n, sn = new Set()) => {
+      if (H[n.id] != null) return H[n.id];
+      if (sn.has(n.id)) return 0;
+      sn.add(n.id);
+      const o = outs(n);
+      return (H[n.id] = o.length ? 1 + Math.max(...o.map((e) => hh(byId(t, e.to), sn))) : 0);
     };
-    const y = {};
-    t.nodes.forEach((n) => lay(n));
-    if (din()) return dinLay(t, L);
-    t.nodes.forEach((n) => {
-      const l = L[n.id];
-      y[l] = y[l] ?? 40;
-      n.x = 40 + l * 250; n.y = y[l]; y[l] += hgt(t, n) + 24;
+    t.nodes.forEach((n) => hh(n));
+    const top = Math.max(0, ...Object.values(H)), rows = Array.from({ length: top + 1 }, () => []), idx = {}, cx = {};
+    t.nodes.forEach((n) => rows[top - H[n.id]].push(n)); // alle Senken ganz unten, Rest so spät wie möglich
+    const key = (n) => Math.min(...outs(n).map((e) => (idx[e.to] ?? 0) * 100 + e.port));
+    for (let r = top; r >= 0; r--) {
+      rows[r].sort((a, b) => (r === top ? a.x - b.x || a.y - b.y : key(a) - key(b) || a.x - b.x));
+      rows[r].forEach((n, i) => { idx[n.id] = i; });
+    }
+    let y = 40;
+    rows.forEach((row) => {
+      const rh = Math.max(...row.map((n) => sh(t, n)));
+      let cu = 40;
+      row.forEach((n) => {
+        const p = ins(n).filter((e) => cx[e.from] != null), w = sw(n);
+        const d = p.length ? p.reduce((q, e) => q + cx[e.from], 0) / p.length : null;
+        n.x = Math.max(cu, d != null ? d - w / 2 : cu); n.y = y + (rh - sh(t, n)) / 2;
+        cx[n.id] = n.x + w / 2; cu = n.x + w + 48;
+      });
+      y += rh + DV;
     });
+    const m = Math.min(...t.nodes.map((n) => n.x)) - 40;
+    t.nodes.forEach((n) => { n.x = snp(n.x - m); n.y = snp(n.y); });
   }
   /* ---------- Normdesign (DIN 66001) ---------- */
   const din = () => S.style === 'din';
   const DW = 176, DH = 72, DG = 8, DV = 56; // einheitliche Sinnbildgröße, Raster, vertikaler Abstand
-  const sw = (n) => (din() ? (n.type === 'split' ? 40 : DW) : NW);
-  const sh = (t, n) => (din() ? (n.type === 'split' ? 40 : DH) : hgt(t, n));
+  const sw = (n) => (n.type === 'split' ? 40 : din() ? DW : 160);
+  const sh = (t, n) => (n.type === 'split' ? 40 : din() ? DH : n.fn === 'WENN' ? 112 : 64);
   const snp = (v) => (din() ? Math.round(v / DG) * DG : Math.round(v));
-  const outPt = (t, n) => (din() ? [n.x + sw(n) / 2, n.y + sh(t, n)] : [n.x + NW, n.y + 48]);
+  const outPt = (t, n) => [n.x + sw(n) / 2, n.y + sh(t, n)];
   const inPt = (t, n, i) => {
-    if (!din()) return [n.x, n.y + 48 + 24 * i];
     const w = sw(n);
-    if (n.type === 'fn' && n.fn === 'WENN') return i ? [n.x + (w * (i === 1 ? 1 : 3)) / 4, n.y + DH / 4] : [n.x + w / 2, n.y];
+    if (n.type === 'fn' && n.fn === 'WENN') return din() ? (i ? [n.x + (w * (i === 1 ? 1 : 3)) / 4, n.y + DH / 4] : [n.x + w / 2, n.y]) : [n.x + (w * (2 * i + 1)) / 6, n.y];
     return [n.x + (w * (i + 1)) / (portN(t, n) + 1), n.y];
   };
   const rc = (t, n) => [n.x, n.y, n.x + sw(n), n.y + sh(t, n)];
@@ -250,25 +270,12 @@
     const lane = xs.length ? xs.reduce((p, x) => (Math.abs(x - x1) + Math.abs(x - x2) < Math.abs(p - x1) + Math.abs(p - x2) ? x : p)) : Math.min(a.x, b.x) - 24 + k;
     return [[x1, y1], [x1, ya], [lane, ya], [lane, yb], [x2, yb], [x2, y2]];
   };
-  function dinLay(t, L) {
-    t.nodes.forEach((n) => {
-      if (t.edges.some((e) => e.to === n.id)) return;
-      const o = t.edges.filter((e) => e.from === n.id && byId(t, e.to));
-      if (o.length) L[n.id] = Math.min(...o.map((e) => L[e.to] ?? 1)) - 1;
-    });
-    const rows = {}, cx = {};
-    t.nodes.forEach((n) => (rows[L[n.id]] = rows[L[n.id]] || []).push(n));
-    Object.keys(rows).map(Number).sort((a, b) => a - b).forEach((l) => {
-      const want = (n) => { const p = t.edges.filter((e) => e.to === n.id && cx[e.from] != null); return p.length ? p.reduce((q, e) => q + cx[e.from], 0) / p.length : null; };
-      const r = rows[l].sort((a, b) => (want(a) ?? 1e9 + a.x) - (want(b) ?? 1e9 + b.x));
-      let x = 40;
-      r.forEach((n) => {
-        const w = sw(n), d = want(n), left = Math.max(x, d != null ? d - w / 2 : x);
-        n.x = left; n.y = 40 + l * (DH + DV) + (DH - sh(t, n)) / 2; cx[n.id] = left + w / 2; x = left + w + 48;
-      });
-    });
-  }
   const DEFS = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#000"/></marker></defs>';
+  const DEFS_STD = '<defs>' + ['n', 'num', 'txt', 'bool', 'rng', 'err'].map((k) => `<marker id="ah-${k}" class="m-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z"/></marker>`).join('') + '</defs>';
+  const pillTxt = (v) => {
+    if (Array.isArray(v)) { const a = v.flat(); return `{${a.slice(0, 4).map(fmt).join('; ')}${a.length > 4 ? '; …' : ''}}`; }
+    const q = String(fmt(v)); return q.length > 14 ? q.slice(0, 13) + '…' : q;
+  };
   /* Erzwingt: ein Ausgang je Sinnbild (sonst Verteiler/Übergangsstelle) und Ablauf von oben nach unten. */
   function dinFix(t) {
     let ch = false;
@@ -287,7 +294,7 @@
   }
   const dtitle = (t, n) => {
     const f = n.type === 'fn' ? FN[n.fn] : null;
-    return n.type === 'fn' ? (f ? f.label : n.fn) : n.type === 'input' ? n.label || 'Eingabe' : NAMES[n.type];
+    return n.type === 'fn' ? (f ? f.label : n.fn) : n.type === 'input' || n.type === 'output' ? n.label || NAMES[n.type] : NAMES[n.type];
   };
   function dinHtml(t, n) {
     const w = sw(n), h = sh(t, n), np = portN(t, n), f = n.type === 'fn' ? FN[n.fn] : null, k = 'fill="#fff" stroke="#000" stroke-width="1.5"';
@@ -296,7 +303,7 @@
     else if (n.fn === 'WENN') s = `<polygon points="${w / 2},1 ${w - 1},${h / 2} ${w / 2},${h - 1} 1,${h / 2}" ${k}/>`;
     else if (n.type === 'fn') s = `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" ${k}/>` + (f && f.cat === CF ? `<path d="M10 1V${h - 1}M${w - 10} 1V${h - 1}" ${k}/>` : '');
     else s = `<polygon points="14,1 ${w - 1},1 ${w - 14},${h - 1} 1,${h - 1}" ${k}/>`;
-    const fld = n.type === 'input' ? 'val' : n.type === 'cell' || n.type === 'range' ? 'ref' : '';
+    const fld = n.type === 'input' || n.type === 'const' ? 'val' : n.type === 'cell' || n.type === 'range' ? 'ref' : '';
     const txt = n.type === 'split' ? '' : `<div class="dtxt"><span>${esc(dtitle(t, n))}</span>${fld ? `<input class="nin" data-f="${fld}" value="${esc(n[fld])}" aria-label="Wert">` : ''}</div>`;
     let p = '';
     for (let i = 0; i < np; i++) {
@@ -350,9 +357,9 @@
         path(route(t, e, a, b, px, py, qx, qy).map(([x, y]) => m(x, y)), 0, 'S');
         path([[qx, qy], [qx - 4.5, qy - 10], [qx + 4.5, qy - 10]].map(([x, y]) => m(x, y)), 1, 'f');
       } else {
-        const [a1, b1] = m(px, py), [a2, b2] = m(qx, qy), d = Math.max(40, Math.abs(qx - px) / 2) * s;
-        path([[qx, qy], [qx - 10, qy - 4.5], [qx - 10, qy + 4.5]].map(([x, y]) => m(x, y)), 1, 'f');
-        o.push(`${f2(a1)} ${f2(b1)} m ${f2(a1 + d)} ${f2(b1)} ${f2(a2 - d)} ${f2(b2)} ${f2(a2)} ${f2(b2)} c S`);
+        const [a1, b1] = m(px, py), [a2, b2] = m(qx, qy), d = Math.max(40, Math.abs(qy - py) / 2) * s;
+        path([[qx, qy], [qx - 4.5, qy - 10], [qx + 4.5, qy - 10]].map(([x, y]) => m(x, y)), 1, 'f');
+        o.push(`${f2(a1)} ${f2(b1)} m ${f2(a1)} ${f2(b1 - d)} ${f2(a2)} ${f2(b2 + d)} ${f2(a2)} ${f2(b2)} c S`);
       }
     });
     t.nodes.forEach((n) => {
@@ -367,7 +374,7 @@
       }
       o.push('0 g');
       if (n.type === 'split') return;
-      const v = n.type === 'input' ? n.val : n.type === 'cell' || n.type === 'range' ? n.ref : null;
+      const v = n.type === 'input' || n.type === 'const' ? n.val : n.type === 'cell' || n.type === 'range' ? n.ref : null;
       wrap(v != null ? `${dtitle(t, n)}: ${v}` : dtitle(t, n), DW - 44, 12).forEach((ln, i, A) => {
         const [cx, cy] = m(n.x + w / 2, n.y + h / 2 + (i - (A.length - 1) / 2) * 14 + 4);
         txt(cx, cy, ln, 12 * s, 1);
@@ -398,9 +405,9 @@
     const link = (a, b, port) => t.edges.push({ id: uid(), from: a.id, to: b.id, port });
     const walk = (a) => {
       switch (a.t) {
-        case 'n': return mk('input', { val: a.v });
-        case 's': return mk('input', { val: `"${a.v}"` });
-        case 'b': return mk('input', { val: a.v ? 'WAHR' : 'FALSCH' });
+        case 'n': return mk('const', { val: a.v });
+        case 's': return mk('const', { val: `"${a.v}"` });
+        case 'b': return mk('const', { val: a.v ? 'WAHR' : 'FALSCH' });
         case 'c': return mk('cell', { ref: a.v });
         case 'r': return mk('range', { ref: a.v });
         case 'w': return t.nodes.find((n) => n.type === 'input' && n.label === a.v) || mk('input', { label: a.v, val: '0' });
@@ -471,7 +478,7 @@
   }
   function palette() {
     const q = $('search').value.toLowerCase(), G = new Map([['Ein- und Ausgabe', [
-      ['input', '123', 'Eingabe (Wert)'], ['output', '▶', 'Ausgabe'], ['split', '●', 'Verteiler'], ['cell', 'A1', 'Zellbezug'], ['range', 'A:A', 'Bereich',
+      ['input', 'x', 'Eingabe'], ['const', '123', 'Konstante'], ['output', '⇥', 'Ausgabe'], ['split', '●', 'Verteiler'], ['cell', 'A1', 'Zellbezug'], ['range', 'A:A', 'Bereich',
       ]].map(([t, i, l]) => ({ d: `data-t="${t}"`, i, l, k: 'k-' + t }))]]);
     Object.values(FN).forEach((f) => {
       if (!G.has(f.cat)) G.set(f.cat, []);
@@ -490,38 +497,50 @@
     $('tabs').innerHTML = S.tabs.map((t) => `<button class="tab${t.id === S.active ? ' on' : ''}" data-id="${t.id}">${esc(t.id === 'main' ? t.name : 'ƒ ' + t.name)}${t.id === 'main' ? '' : '<span class="x" data-x="1">×</span>'}</button>`).join('')
       + '<button class="tab add" id="tAdd">+ Funktion</button>';
   }
-  function nodeHtml(t, n) {
-    if (din()) return dinHtml(t, n);
-    const f = n.type === 'fn' ? FN[n.fn] : null, np = portN(t, n);
-    const kind = n.type === 'fn' ? (f && f.cat === CF ? 'cf' : 'fn') : n.type;
-    const ttl = n.type === 'fn' ? n.fn : n.type === 'input' && n.label ? n.label : NAMES[n.type];
-    const ico = n.type === 'fn' ? (n.fn.length < 3 ? n.fn : 'ƒ') : { input: '123', output: '▶', split: '●', cell: 'A1', range: 'A:A' }[n.type];
-    let rows = '', ports = '';
-    if (n.type === 'input') rows = `<div class="row"><input class="nin" data-f="val" value="${esc(n.val)}" aria-label="Wert"></div>`;
-    else if (n.type === 'cell' || n.type === 'range') rows = `<div class="row"><input class="nin" data-f="ref" value="${esc(n.ref)}" aria-label="Bezug"></div><div class="row nval"></div>`;
-    else {
-      for (let i = 0; i < np; i++) {
-        const lb = n.type === 'fn' ? (f && f.params ? f.params[i] : n.fn === 'WENN' ? ['Bedingung', 'dann', 'sonst'][i] : 'abcdefgh'[i]) : n.type === 'output' ? 'Ergebnis' : 'Wert';
-        rows += `<div class="row plabel">${esc(lb)}</div>`;
-        ports += `<i class="port in" data-i="${i}" style="top:${40 + 24 * i}px"></i>`;
-      }
-      rows += '<div class="row nval"></div>';
+  const OPSYM = { '+': '+', '-': '–', '*': '·', '/': ':', '^': '^', neg: '–x' };
+  const plabel = (f, n, i) => (f && f.params ? f.params[i] : n.fn === 'WENN' ? ['Bedingung', 'dann', 'sonst'][i] : /^(AUF|AB)?RUNDEN$/.test(n.fn) ? ['Zahl', 'Stellen'][i] : f && f.max > 2 ? 'Zahl ' + (i + 1) : 'abcdefgh'[i]);
+  const wsw = (w, h) => {
+    const a = w / 6, b = w / 2, c = (5 * w) / 6, y = 62, p = h - 16;
+    return `<svg class="wsw" width="${w}" height="${h}"><line class="bl" x1="${a}" y1="0" x2="${a}" y2="${h - 34}"/><line class="b1" x1="${b}" y1="0" x2="${b}" y2="${y}"/><line class="b2" x1="${c}" y1="0" x2="${c}" y2="${y}"/><circle class="k1" cx="${b}" cy="${y}" r="4"/><circle class="k2" cx="${c}" cy="${y}" r="4"/><line class="lv l1" x1="${b}" y1="${p}" x2="${b}" y2="${y}"/><line class="lv l2" x1="${b}" y1="${p}" x2="${c}" y2="${y}"/><line class="bl" x1="${b}" y1="${p}" x2="${b}" y2="${h}"/><circle class="pv" cx="${b}" cy="${p}" r="5"/></svg><span class="cv" style="left:${a}px;top:${h - 30}px"></span><span class="wl">WENN</span>`;
+  };
+  function stdHtml(t, n) {
+    const f = n.type === 'fn' ? FN[n.fn] : null, np = portN(t, n), w = sw(n), h = sh(t, n), cf = f && f.cat === CF;
+    const kind = n.type === 'fn' ? (n.fn === 'WENN' ? 'if' : cf ? 'cf' : 'fn') : n.type;
+    const fld = n.type === 'input' || n.type === 'const' ? 'val' : n.type === 'cell' || n.type === 'range' ? 'ref' : '';
+    let body = '', p = '';
+    if (fld || n.type === 'output') {
+      body = `<div class="nhead">${esc(n.type === 'input' || n.type === 'output' ? n.label || NAMES[n.type] : NAMES[n.type])}</div>`
+        + (fld ? `<input class="nin" data-f="${fld}" value="${esc(n[fld])}" aria-label="Wert">` : '')
+        + (fld === 'ref' || n.type === 'output' ? `<div class="nval${fld ? ' eq' : ''}"></div>` : '');
+    } else if (n.type === 'fn') {
+      body = n.fn === 'WENN' ? wsw(w, h) : `<div class="fname" style="font-size:${OPSYM[n.fn] || n.fn.length < 6 ? 20 : 12}px">${esc(OPSYM[n.fn] || n.fn)}</div>`;
     }
-    if (n.type !== 'output') ports += '<i class="port out" style="top:40px"></i>';
-    return `<div class="node" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px"><div class="nhead"><span class="ico k-${kind}">${esc(ico)}</span><span class="ttl">${esc(ttl)}</span></div>${rows}${ports}</div>`;
+    for (let i = 0; i < np; i++) {
+      const [x, y] = inPt(t, n, i);
+      p += `<i class="port in" data-i="${i}" style="left:${x - n.x - 7}px;top:${y - n.y - 7}px"></i>`;
+      if (n.type === 'fn') p += `<span class="pl2" style="left:${x - n.x}px">${esc(plabel(f, n, i))}</span>`;
+    }
+    if (n.type !== 'output') p += `<i class="port out" style="left:${w / 2 - 7}px;top:${h - 7}px"></i>`;
+    const tip = n.fn === 'WENN' ? ' title="WENN – Bedingte Funktion: Ist die Bedingung WAHR, wird der Wert von „dann“ ausgegeben, sonst der von „sonst“."' : '';
+    return `<div class="node std k-${kind}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px;width:${w}px;height:${h}px"${tip}>${body}${p}<i class="xdel" aria-label="Baustein löschen">×</i></div>`;
   }
+  function nodeHtml(t, n) { return din() ? dinHtml(t, n) : stdHtml(t, n); }
   function drawEdges(tmp) {
-    const t = cur();
-    let h = '';
+    const t = cur(), D = din();
+    let h = '', pl = '';
     t.edges.forEach((e) => {
       const a = byId(t, e.from), b = byId(t, e.to);
       if (!a || !b || e.port >= portN(t, b)) return;
-      const [x1, y1] = outPt(t, a), [x2, y2] = inPt(t, b, e.port), d = Math.max(40, Math.abs(x2 - x1) / 2);
+      const [x1, y1] = outPt(t, a), [x2, y2] = inPt(t, b, e.port), d = Math.max(40, Math.abs(y2 - y1) / 2);
       const r = LAST[a.id], c = r ? (r.e ? 'err' : tp(r.v)) : '';
-      const p = din() ? 'M' + route(t, e, a, b, x1, y1, x2, y2).map((q) => q.join(' ')).join('L') : `M${x1} ${y1}C${x1 + d} ${y1},${x2 - d} ${y2},${x2} ${y2}`;
-      h += `<path class="edge ${c}${sel && sel.id === e.id ? ' sel' : ''}" d="${p}"${din() ? ' marker-end="url(#ah)"' : ''}/><path class="hit" data-e="${e.id}" d="${p}"/>`;
+      const p = D ? 'M' + route(t, e, a, b, x1, y1, x2, y2).map((q) => q.join(' ')).join('L') : `M${x1} ${y1}C${x1} ${y1 + d},${x2} ${y2 - d},${x2} ${y2}`;
+      h += `<path class="edge ${c}${sel && sel.id === e.id ? ' sel' : ''}" d="${p}" marker-end="url(#${D ? 'ah' : 'ah-' + (c || 'n')})"/><path class="hit" data-e="${e.id}" d="${p}"/>`;
+      if (showVals && !D && r) {
+        const q = r.e ? r.e : pillTxt(r.v), wd = tw(q) * 11 + 14;
+        pl += `<g class="pill ${c}" transform="translate(${x1},${y1 + 17})"><rect x="${-wd / 2}" y="-8" width="${wd}" height="16" rx="8"/><text y="4">${esc(q)}</text></g>`;
+      }
     });
-    EG.innerHTML = (din() ? DEFS : '') + h + (tmp || '');
+    EG.innerHTML = (D ? DEFS : DEFS_STD) + h + pl + (tmp || '');
   }
   function refresh() {
     CC = {};
@@ -534,6 +553,13 @@
       if (c) { el.classList.add(c); el.dataset.t = c; } else delete el.dataset.t;
       const v = el.querySelector('.nval');
       if (v) v.textContent = r ? (r.e ? r.e : fmt(r.v)) : '';
+      const nd = byId(t, el.dataset.id), wsv = el.querySelector('.wsw');
+      if (nd && wsv) {
+        const ce = t.edges.find((x) => x.to === nd.id && x.port === 0), r0 = ce && LAST[ce.from];
+        let act = 0;
+        if (r0 && !r0.e) { try { act = FN.NICHT.fn(r0.v) ? 2 : 1; } catch (x) { act = 0; } }
+        wsv.dataset.a = act; el.querySelector('.cv').textContent = r0 ? (r0.e ? r0.e : fmt(r0.v)) : '';
+      }
     });
     drawEdges();
     $('grid').querySelectorAll('td[data-a]').forEach((td) => {
@@ -543,7 +569,29 @@
       try { const v = cellVal(a); td.textContent = fmt(v); if (typeof v === 'number') td.className += ' n'; }
       catch (e) { td.textContent = e.message; td.className += ' e'; }
     });
+    const rcd = $('rcards'); if (rcd) rcd.innerHTML = rcards();
+    updTest();
     later();
+  }
+  const CPY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const rcards = () => cur().nodes.filter((o) => o.type === 'output').map((o) => {
+    const r = LAST[o.id], v = r ? (r.e ? r.e : fmt(r.v)) : '';
+    return `<div class="rcard"><span>${esc(o.label || 'Ausgabe')}: <b class="${r ? (r.e ? 'err' : tp(r.v)) : ''}">${esc(v)}</b></span><button data-copy="${esc(v)}" aria-label="Wert kopieren">${CPY}</button></div>`;
+  }).join('');
+  function testBar() {
+    const t = cur(), el = $('tcall');
+    el.hidden = t.id === 'main';
+    if (el.hidden) return;
+    el.innerHTML = `Testaufruf: <b>${esc(t.name)}(</b>` + inOrder(t).map((id, i) => { const n = byId(t, id); return `<span>${esc(n.label || 'Wert' + (i + 1))} = <input data-i="${i}" value="${esc((TC[t.id] || [])[i] ?? n.val ?? '0')}"></span>`; }).join('')
+      + `<b>) =</b> <b id="tres"></b><button data-copy="#tres" aria-label="Ergebnis kopieren">${CPY}</button>`;
+  }
+  function updTest() {
+    const t = cur(), r = $('tres');
+    if (!r || t.id === 'main') return;
+    const raw = [...$('tcall').querySelectorAll('input')].map((i) => i.value);
+    TC[t.id] = raw;
+    try { const v = runFn(t, raw.map(parseLit)); r.textContent = fmt(v); r.className = tp(v); }
+    catch (e) { r.textContent = e.message; r.className = 'err'; }
   }
   function inspect() {
     const t = cur(), n = sel && sel.k === 'n' && byId(t, sel.id);
@@ -551,28 +599,28 @@
     if (n) {
       const f = FN[n.fn];
       h = `<h2>${esc(n.type === 'fn' ? n.fn : NAMES[n.type])}</h2><p>${esc(n.type === 'fn' ? (f ? f.label : 'Unbekannte Funktion') : DESC[n.type])}</p>`;
-      if (n.type === 'input') h += `<h3>Name (Parameter)</h3><input data-a="label" value="${esc(n.label || '')}" placeholder="z. B. netto">`;
+      if (n.type === 'input' || n.type === 'output') h += `<h3>${n.type === 'input' ? 'Name (Parameter)' : 'Name'}</h3><input data-a="label" value="${esc(n.label || '')}" placeholder="z. B. netto">`;
       if (f && f.cat === CF) h += '<button data-a="open">Funktion bearbeiten</button>';
       h += `<h3>Term</h3><code>${esc(termOf(t, n) || '–')}</code><button data-a="del">Baustein löschen</button>`;
     } else {
       const outs = t.nodes.filter((o) => o.type === 'output');
-      h = `<h2>${esc(t.name)}</h2><p>Wähle einen Baustein aus, um ihn zu bearbeiten. So entsteht ein Datenfluss:<br>① Eingaben oder Zellbezüge einfügen<br>② Funktionen dazwischen setzen<br>③ alles mit einer Ausgabe verbinden</p>`;
+      h = `<h2>${esc(t.name)}</h2><p>Wähle einen Baustein aus, um ihn zu bearbeiten.<br>So entsteht ein Datenfluss:</p><ol class="steps"><li><b>Eingaben</b>, <b>Konstanten</b> oder <b>Zellbezüge</b> einfügen</li><li><b>Funktionen</b> (z. B. +, WENN, SUMME) dazwischen setzen</li><li>alles mit einer <b>Ausgabe</b> verbinden</li></ol><div id="rcards">${rcards()}</div>`;
       if (t.id === 'main') h += '<h3>Als Funktion speichern</h3><input id="fnName" placeholder="Name, z. B. BRUTTO"><button data-a="mkfn">Diagramm → Funktion</button><p>Benannte Eingaben werden zu Parametern, die Ausgabe zum Rückgabewert.</p>';
       else h += `<h3>Funktionsname</h3><input data-a="fname" value="${esc(t.name)}"><p>Parameter: ${esc((FN[t.name] ? FN[t.name].params : []).join('; ') || 'keine')}. Die Eingaben stehen von oben nach unten für Argument 1, 2, …</p>`;
-      h += '<h3>Termdarstellung</h3>' + (outs.length ? outs.map((o) => `<code>=${esc(strip(termOf(t, o)))}</code>`).join('') : '<p>Füge eine Ausgabe hinzu, um den Term zu sehen.</p>');
+      h += '<h3>Termdarstellung</h3>' + (outs.length ? outs.map((o) => { const tm = '=' + strip(termOf(t, o)); return `<div class="tcard"><small>${esc(o.label || 'Ausgabe')}</small><code>${esc(tm)}</code><button data-copy="${esc(tm)}" aria-label="Term kopieren">${CPY}</button></div>`; }).join('') : '<p>Füge eine Ausgabe hinzu, um den Term zu sehen.</p>');
       h += '<h3>Term → Datenflussdiagramm</h3><textarea id="tIn" rows="2" placeholder=\'z. B. =WENN(A1>=50;"ja";"nein")\'></textarea><button class="primary" data-a="conv">In Diagramm umwandeln</button><p>Trenne Argumente mit ; und Dezimalstellen mit ,. Unbekannte Namen werden zu benannten Eingaben.</p>';
     }
     $('insp').innerHTML = h;
   }
   function draw() {
-    anim++;
+    anim++; RUN = null; W.classList.remove('running');
     syncFns();
     const sig = Object.values(FN).filter((f) => f.cat === CF).map((f) => f.label).join('|');
     if (sig !== fnSig) { fnSig = sig; palette(); }
     const t = cur();
     $('name').value = S.name;
     document.body.classList.toggle('din', din()); $('dsn').value = S.style || 'std';
-    tabs();
+    tabs(); testBar();
     W.querySelectorAll('.node').forEach((e) => e.remove());
     W.insertAdjacentHTML('beforeend', t.nodes.map((n) => nodeHtml(t, n)).join(''));
     $('empty').hidden = t.nodes.length > 0;
@@ -589,7 +637,7 @@
     push();
     const n = { id: uid(), type: sp.t || 'fn', x: snp(x), y: snp(y) };
     if (sp.fn) n.fn = sp.fn;
-    if (n.type === 'input') n.val = '0';
+    if (n.type === 'input' || n.type === 'const') n.val = '0';
     if (n.type === 'cell') n.ref = SC;
     if (n.type === 'range') n.ref = 'A1:A3';
     cur().nodes.push(n);
@@ -649,7 +697,9 @@
   /* ---------- Datenfluss-Animation ---------- */
   let anim = 0;
   /* Zeitpunkt eines Bausteins = Länge des längsten Wegs bis zu ihm; ein Punkt fährt von der Fertigstellung der Quelle bis zum Start des Ziels. */
-  function runAnim() {
+  function runAnim(step) {
+    if (step && RUN) { const nt = Math.floor(RUN.x + 1e-6) + 1; RUN.target = nt > RUN.end + 0.5 ? Infinity : nt; return; }
+    if (RUN) RUN.stop();
     refresh();
     const t = cur(), T = {}, busy = new Set(), ns = 'http://www.w3.org/2000/svg';
     const ok = (e) => { const b = byId(t, e.to); return b && byId(t, e.from) && e.port < portN(t, b) && EG.querySelector(`.hit[data-e="${e.id}"]`); };
@@ -678,12 +728,14 @@
     const els = {};
     W.querySelectorAll('.node').forEach((el) => { el.classList.remove('done', 'fire'); els[el.dataset.id] = el; });
     W.classList.add('running');
-    const stop = () => { g.remove(); W.classList.remove('running'); Object.values(els).forEach((el) => el.classList.remove('done', 'fire')); };
-    let x = 0, last = performance.now();
+    const stop = () => { g.remove(); W.classList.remove('running'); Object.values(els).forEach((el) => el.classList.remove('done', 'fire')); if (RUN && RUN.id === id) RUN = null; };
+    const R = (RUN = { id, x: 0, target: step ? 0 : Infinity, end, stop });
+    let last = performance.now();
     const frame = (now) => {
       if (id !== anim) return;
       if (!g.isConnected) return stop();
-      x += (Math.min(now - last, 100) * (+$('speed').value || 1)) / 900; last = now;
+      R.x = Math.min(R.target, R.x + (Math.min(now - last, 100) * (+$('speed').value || 1)) / 900); last = now;
+      const x = R.x;
       Object.keys(T).forEach((k) => { const el = els[k]; if (el) { el.classList.toggle('done', x >= T[k]); el.classList.toggle('fire', x >= T[k] && x < T[k] + 0.5); } });
       dots.forEach((o) => {
         const q = (x - o.a) / (o.b - o.a), on = q >= 0 && q < 1;
@@ -722,12 +774,13 @@
     if (ptrs.size > 2) return;
     if (e.button || t.closest('.runbar,.legend,.zoom')) return;
     const node = t.closest('.node'), id = node && node.dataset.id, cn = cur();
+    if (t.closest('.xdel')) { select({ k: 'n', id }); return del(); }
     if (t.closest('.hit')) return select({ k: 'e', id: t.closest('.hit').dataset.e });
     if (t.matches('input')) return select({ k: 'n', id });
     if (t.closest('.port.out')) { drag = { k: 'wire', id }; return; }
     if (node) {
       select({ k: 'n', id });
-      if (t.closest('.nhead,.dtxt,.shape')) { const n = byId(cn, id); drag = { k: 'node', n, el: node, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false }; }
+      if (!t.closest('.port')) { const n = byId(cn, id); drag = { k: 'node', n, el: node, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false }; }
       return;
     }
     select(null);
@@ -751,8 +804,8 @@
       drag.el.style.left = drag.n.x + 'px'; drag.el.style.top = drag.n.y + 'px';
       drawEdges();
     } else {
-      const a = byId(cur(), drag.id), [x, y] = toWorld(e.clientX, e.clientY), [x1, y1] = outPt(cur(), a), d = Math.max(40, Math.abs(x - x1) / 2);
-      drawEdges(`<path class="edge tmp" d="M${x1} ${y1}C${x1 + d} ${y1},${x - d} ${y},${x} ${y}"/>`);
+      const a = byId(cur(), drag.id), [x, y] = toWorld(e.clientX, e.clientY), [x1, y1] = outPt(cur(), a), d = Math.max(40, Math.abs(y - y1) / 2);
+      drawEdges(`<path class="edge tmp" d="M${x1} ${y1}C${x1} ${y1 + d},${x} ${y - d},${x} ${y}"/>`);
     }
   });
   window.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); if (drag && drag.k === 'pinch') drag = null; });
@@ -818,8 +871,30 @@
     }
   });
 
-  $('bRun').onclick = runAnim;
-  $('speed').oninput = (e) => { $('spdLbl').textContent = e.target.value.replace('.', ',') + '×'; };
+  $('bRun').onclick = () => runAnim();
+  $('bStep').onclick = () => runAnim(true);
+  $('bStop').onclick = () => { if (RUN) RUN.stop(); RUN = null; anim++; };
+  $('showv').onchange = (e) => { showVals = e.target.checked; drawEdges(); };
+  $('tSide').onclick = () => document.body.classList.toggle('hide-side');
+  $('tInsp').onclick = () => document.body.classList.toggle('hide-insp');
+  $('tSheet').onclick = () => document.body.classList.toggle('hide-sheet');
+  $('tcall').addEventListener('input', updTest);
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-copy]');
+    if (!b) return;
+    const v = b.dataset.copy[0] === '#' ? $(b.dataset.copy.slice(1)).textContent : b.dataset.copy;
+    (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => say('Kopiert'), () => say('Kopieren nicht möglich'));
+  });
+  $('bNote').onclick = (e) => { e.preventDefault(); alert('Hinweise\n\n• Die Datenfluss-Werkstatt ist für Übungszwecke im Unterricht gedacht.\n• Bitte keine echten personenbezogenen Daten eingeben.\n• Alle Daten bleiben lokal im Browser (Autosave) bzw. in den von dir gespeicherten Dateien.'); };
+  const IC = {
+    bNew: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
+    bOpen: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
+    bSave: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z M17 21v-8H7v8 M7 3v5h8',
+    bSaveAs: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z M12 11v6 M9 14h6',
+    bPdf: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3',
+    bHelp: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01',
+  };
+  Object.entries(IC).forEach(([id, d]) => $(id).insertAdjacentHTML('afterbegin', `<svg class="bi" viewBox="0 0 24 24"><path d="${d}"/></svg>`));
   $('zIn').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1.2, r.left + r.width / 2, r.top + r.height / 2); };
   $('zOut').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1 / 1.2, r.left + r.width / 2, r.top + r.height / 2); };
   $('zFit').onclick = fit;
@@ -828,12 +903,15 @@
   $('bRedo').onclick = doRedo;
   $('name').onchange = (e) => { push(); S.name = e.target.value.trim() || 'Mein Datenfluss'; later(); };
   $('bNew').onclick = () => { if (confirm('Neues, leeres Projekt beginnen?')) { const st = S.style; S = fresh(); S.style = st; undo = []; redo = []; sel = null; draw(); } };
-  $('bSave').onclick = () => {
+  const saveJson = (ask) => {
+    if (ask) { const nm = prompt('Name des Projekts / der Datei:', S.name); if (!nm || !nm.trim()) return; S.name = nm.trim(); $('name').value = S.name; later(); }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify({ dfw: 1, ...S }, null, 2)], { type: 'application/json' }));
     a.download = S.name.replace(/[^\wÄÖÜäöüß-]+/g, '_') + '.json';
     a.click(); URL.revokeObjectURL(a.href); say('Exportiert');
   };
+  $('bSave').onclick = () => saveJson();
+  $('bSaveAs').onclick = () => saveJson(true);
   $('bOpen').onclick = () => $('file').click();
   $('file').onchange = (e) => {
     const f = e.target.files[0];
@@ -870,6 +948,20 @@
   };
   $('bCellClear').onclick = () => { push(); delete S.cells[SC]; $('fx').value = ''; refresh(); };
   $('bCellRef').onclick = () => { const R = VP.getBoundingClientRect(), [x, y] = toWorld(R.left + R.width / 2, R.top + R.height / 2); addNode({ t: 'cell' }, x - 88, y - 20); };
+  const shift = (f, dx, dy) => f.split(/("(?:[^"]|"")*")/).map((q, i) => (i % 2 ? q : q.replace(/(?<![\wÄÖÜäöüß.$])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![\wÄÖÜäöüß.(])/g,
+    (m, c1, c, r1, r) => `${c1}${c1 ? c : colL(Math.max(1, colN(c.toUpperCase()) + dx))}${r1}${r1 ? r : Math.max(1, +r + dy)}`))).join('');
+  const fill = (dx, dy) => {
+    const raw = S.cells[SC];
+    if (raw == null || raw === '') return;
+    const [c, r] = refOf(SC);
+    if (c + dx > COLS || r + dy > ROWS) return;
+    push();
+    const a = colL(c + dx) + (r + dy);
+    S.cells[a] = raw[0] === '=' ? shift(raw, dx, dy) : raw;
+    pick(a);
+  };
+  $('bFillD').onclick = () => fill(0, 1);
+  $('bFillR').onclick = () => fill(1, 0);
   $('bCellGraph').onclick = () => { const v = $('fx').value; v[0] === '=' ? convert(v) : say('Die Zelle enthält keine Formel (beginnt mit =)'); };
 
   /* ---------- Start ---------- */
