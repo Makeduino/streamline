@@ -48,6 +48,7 @@
   def(R, 'MAX', 1, V, (...a) => Math.max(...nums(a), ...(nums(a).length ? [] : [0])));
   def(R, 'MIN', 1, V, (...a) => Math.min(...nums(a), ...(nums(a).length ? [] : [0])));
   def(R, 'ANZAHL', 1, V, (...a) => nums(a).length);
+  def(R, 'QUOTIENT', 2, 2, (a, b) => (num(b) === 0 ? fail('#DIV/0!') : Math.trunc(num(a) / num(b))));
   def(R, 'ANZAHL2', 1, V, (...a) => flat(a).filter((x) => x != null && x !== '').length);
   def(R, 'MEDIAN', 1, V, (...a) => {
     const s = nums(a).sort((x, y) => x - y), m = s.length >> 1;
