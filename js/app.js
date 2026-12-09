@@ -573,7 +573,7 @@
     updTest();
     later();
   }
-  const CPY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+  const CPY = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
   const rcards = () => cur().nodes.filter((o) => o.type === 'output').map((o) => {
     const r = LAST[o.id], v = r ? (r.e ? r.e : fmt(r.v)) : '';
     return `<div class="rcard"><span>${esc(o.label || 'Ausgabe')}: <b class="${r ? (r.e ? 'err' : tp(r.v)) : ''}">${esc(v)}</b></span><button data-copy="${esc(v)}" aria-label="Wert kopieren">${CPY}</button></div>`;
@@ -887,14 +887,16 @@
   });
   $('bNote').onclick = (e) => { e.preventDefault(); alert('Hinweise\n\n• Die Datenfluss-Werkstatt ist für Übungszwecke im Unterricht gedacht.\n• Bitte keine echten personenbezogenen Daten eingeben.\n• Alle Daten bleiben lokal im Browser (Autosave) bzw. in den von dir gespeicherten Dateien.'); };
   const IC = {
-    bNew: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
-    bOpen: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z',
-    bSave: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z M17 21v-8H7v8 M7 3v5h8',
-    bSaveAs: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z M12 11v6 M9 14h6',
-    bPdf: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3',
-    bHelp: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01',
+  bNew: 'fa-solid fa-file', bOpen: 'fa-solid fa-folder-open', bSave: 'fa-solid fa-floppy-disk',
+  bSaveAs: 'fa-solid fa-file-pen', bPdf: 'fa-solid fa-file-pdf', bHelp: 'fa-solid fa-circle-question',
+  bUndo: 'fa-solid fa-rotate-left', bRedo: 'fa-solid fa-rotate-right', bTheme: 'fa-solid fa-circle-half-stroke',
+  bRun: 'fa-solid fa-play', bStep: 'fa-solid fa-forward-step', bStop: 'fa-solid fa-stop',
+  tSide: 'fa-solid fa-table-columns', tInsp: 'fa-solid fa-table-columns fa-flip-horizontal', tSheet: 'fa-solid fa-chevron-down',
   };
-  Object.entries(IC).forEach(([id, d]) => $(id).insertAdjacentHTML('afterbegin', `<svg class="bi" viewBox="0 0 24 24"><path d="${d}"/></svg>`));
+  Object.entries(IC).forEach(([id, cls]) => {
+    const b = $(id); b.textContent = b.textContent.replace(/^[^\wÄÖÜäöüß]+\s*/, ''); // alte Textsymbole entfernen
+    b.insertAdjacentHTML('afterbegin', `<i class="${cls}" aria-hidden="true"></i>${b.textContent.trim() ? ' ' : ''}`);
+  });
   $('zIn').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1.2, r.left + r.width / 2, r.top + r.height / 2); };
   $('zOut').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1 / 1.2, r.left + r.width / 2, r.top + r.height / 2); };
   $('zFit').onclick = fit;
