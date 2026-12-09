@@ -891,7 +891,7 @@
   bSaveAs: 'fa-solid fa-file-pen', bPdf: 'fa-solid fa-file-pdf', bHelp: 'fa-solid fa-circle-question',
   bUndo: 'fa-solid fa-rotate-left', bRedo: 'fa-solid fa-rotate-right', bTheme: 'fa-solid fa-circle-half-stroke',
   bRun: 'fa-solid fa-play', bStep: 'fa-solid fa-forward-step', bStop: 'fa-solid fa-stop',
-  tSide: 'fa-solid fa-table-columns', tInsp: 'fa-solid fa-table-columns fa-flip-horizontal', tSheet: 'fa-solid fa-chevron-down',
+  tSide: 'fa-solid fa-bars', tInsp: 'fa-solid fa-table-columns fa-flip-horizontal', tSheet: 'fa-solid fa-chevron-down',
   };
   Object.entries(IC).forEach(([id, cls]) => {
     const b = $(id); b.textContent = b.textContent.replace(/^[^\wÄÖÜäöüß]+\s*/, ''); // alte Textsymbole entfernen
