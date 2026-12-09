@@ -1,5 +1,5 @@
 <p align="center"><img src="img/logo.png" alt="Streamline Logo" width="180"></p>
-Danke an @Mayprinting für das Grundgerüst
+Zusammenarbeit von @MayPrinting und @Makeduino
 
 Die Website ist über Github Pages online -> Link in der Sidebar
 
