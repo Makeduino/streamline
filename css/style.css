@@ -31,6 +31,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 input, textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
 
 .bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); min-width: 0; }
+.bar button i, .runbar button i { margin-right: 6px; }
+#bGithub i, #bUndo i, #bRedo i, #bTheme i, #bStop i, .ptog i { margin: 0; }
 .bar-r { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; margin-left: auto; }
 #bGithub { padding: 5px 8px; }
 #bGithub a { display: inline-flex; color: inherit; }
@@ -166,8 +168,6 @@ body.din .edges marker path { fill: var(--din-line); }
 /* ---------- Logo, Symbolleiste, Seitenleisten, Fußzeile ---------- */
 .logo { height: 28px; width: auto; display: block; }
 .bar button { display: inline-flex; align-items: center; }
-.bi { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-right: 6px; }
-#bGithub .bi { margin: 0; }
 .sidehead { display: flex; gap: 6px; margin-bottom: 8px; }
 .sidehead #search { flex: 1; min-width: 0; margin: 0; }
 .ptog { padding: 2px 8px; line-height: 1.2; }
