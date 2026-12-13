@@ -1,11 +1,12 @@
 <p align="center"><img src="img/logo.png" alt="Streamline Logo" width="180"></p>
-Zusammenarbeit von @MayPrinting und @Makeduino
-
-Die Website ist über Github Pages online -> Link in der Sidebar
 
 # Streamline
 
 Eine Web-App, mit der sich Formeln und Berechnungen als **Datenflussdiagramm** zusammenklicken lassen – mit den Funktionsnamen und der Syntax von LibreOffice Calc (deutsch). Läuft komplett im Browser, ohne Build-Schritt und ohne Abhängigkeiten.
+
+Zusammenarbeit von <a href="https://www.github.com/MayPrinting">@MayPrinting</a> und mir <a href="https://www.github.com/Makeduino">@Makeduino</a>, basierend auf <a href="https://www.github.com/Makeduino/streamline_legacy">Streamline Legacy</a> und der <a href="https://www.github.com/MayPrinting/datenflusswerkstatt">Datenflusswerkstatt von Mayprinting</a>, die zusammengeführt und ergänzt sowie verbessert wurden, um die besten Features von beiden zu erhalten.
+
+Die Website ist über Github Pages online: <a href="https://makeduino.github.io/streamline">Streamline Web-App</a>
 
 ## Funktionen
 
