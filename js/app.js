@@ -730,7 +730,7 @@
     if (sig !== fnSig) { fnSig = sig; palette(); }
     const t = cur();
     $('name').value = S.name;
-    document.body.classList.toggle('din', din()); $('dsn').querySelector('.menu-label').textContent = din() ? 'Design: DIN 66001' : 'Design: Standard';
+    document.body.classList.toggle('din', din());
     $('dsn').querySelectorAll('[data-design]').forEach((o) => o.setAttribute('aria-pressed', String(o.dataset.design === (S.style || 'std'))));
     tabs(); testBar();
     W.querySelectorAll('.node').forEach((e) => e.remove());
@@ -1029,7 +1029,8 @@
   };
   Object.entries(IC).forEach(([id, cls]) => {
     const b = $(id); b.textContent = b.textContent.replace(/^[^\wÄÖÜäöüß]+\s*/, ''); // alte Textsymbole entfernen
-    b.insertAdjacentHTML('afterbegin', `<i class="${cls}" aria-hidden="true"></i>${b.textContent.trim() ? ' ' : ''}`);
+    const text = b.textContent.trim();
+    b.innerHTML = `<i class="${cls}" aria-hidden="true"></i>${text ? `<span class="lbl">${esc(text)}</span>` : ''}`;
   });
   $('zIn').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1.2, r.left + r.width / 2, r.top + r.height / 2); };
   $('zOut').onclick = () => { const r = VP.getBoundingClientRect(); zoomAt(1 / 1.2, r.left + r.width / 2, r.top + r.height / 2); };
@@ -1067,6 +1068,7 @@
     document.querySelector('.import-menu').open = false;
     input.click();
   });
+  document.querySelector('.import-menu').addEventListener('toggle', (e) => { if (!e.target.open) $('examples').open = false; });
   $('file').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -1083,26 +1085,27 @@
     } catch (x) { say('Importfehler: ' + x.message); }
     finally { e.target.value = ''; }
   };
-  $('examples').querySelector('.menu-list').innerHTML = EX.map((x, i) => `<button type="button" data-example="${i}">${esc(x.n)}</button>`).join('');
+  $('examples').querySelector('.sub-list').innerHTML = EX.map((x, i) => `<button type="button" data-example="${i}">${esc(x.n)}</button>`).join('');
   $('examples').addEventListener('click', (e) => {
     const option = e.target.closest('[data-example]');
     if (!option) return;
     $('examples').open = false;
-    $('examples').querySelector('.menu-label').textContent = 'Beispiele…';
+    document.querySelector('.import-menu').open = false;
     example(+option.dataset.example);
   });
-  document.querySelector('.theme-menu').addEventListener('click', (e) => {
+  const markTheme = () => document.querySelectorAll('[data-theme-choice]').forEach((o) => o.setAttribute('aria-pressed', String(o.dataset.themeChoice === document.documentElement.dataset.theme)));
+  document.querySelector('.design-menu').addEventListener('click', (e) => {
     const button = e.target.closest('[data-theme-choice]');
     if (!button) return;
     const theme = button.dataset.themeChoice;
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('dfw.theme', theme); } catch (x) { /* ignorieren */ }
-    document.querySelector('.theme-menu').open = false;
+    markTheme(); // Menü bleibt offen, damit man Farben vergleichen kann
   });
   $('dsn').addEventListener('click', (e) => {
     const option = e.target.closest('[data-design]');
     if (!option) return;
-    $('dsn').open = false;
+    document.querySelector('.design-menu').open = false;
     if (option.dataset.design === (S.style || 'std')) return;
     push(); S.style = option.dataset.design; sel = null;
     S.tabs.forEach((t) => { if (din()) dinFix(t); tidy(t); });
@@ -1471,6 +1474,7 @@
     const raw = localStorage.getItem(LS);
     if (raw) load(JSON.parse(raw));
   } catch (e) { S = fresh(); }
+  markTheme();
   try { renderProjectsMenu(); } catch (e) { say('Projektliste konnte nicht geladen werden: ' + e.message); }
   window.addEventListener('beforeunload', save);
   window.addEventListener('resize', later);
