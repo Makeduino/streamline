@@ -496,7 +496,10 @@
   }
   const doUndo = () => { if (undo.length) { redo.push(snap()); restore(undo.pop()); } };
   const doRedo = () => { if (redo.length) { undo.push(snap()); restore(redo.pop()); } };
-  const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); localStorage.setItem(PROJECT_ID_LS, currentProjectId); } catch (e) { say('Autosave nicht möglich'); } };
+  const save = () => {
+    try { localStorage.setItem(LS, JSON.stringify(S)); localStorage.setItem(PROJECT_ID_LS, currentProjectId); storeProject(); return true; }
+    catch (e) { say('Speichern im Browser nicht möglich'); return false; }
+  };
   const later = () => { clearTimeout(saveT); saveT = setTimeout(save, 300); };
   function archivedProjects() {
     const raw = localStorage.getItem(PROJECTS_LS);
@@ -506,40 +509,33 @@
     return items;
   }
   function renderProjectsMenu() {
-    const projects = archivedProjects();
-    $('projects').querySelector('.menu-list').innerHTML = projects.length
-      ? projects.map((project) => `<button type="button" data-project="${esc(project.id)}">${esc(project.name || 'Unbenanntes Projekt')}</button>`).join('')
-      : '<span class="menu-empty">Keine weiteren Projekte</span>';
+    const list = archivedProjects();
+    $('projects').querySelector('.menu-list').innerHTML = list.length
+      ? list.map((p) => `<div class="prow"><button type="button" data-project="${esc(p.id)}" aria-pressed="${p.id === currentProjectId}">${esc(p.name || 'Unbenanntes Projekt')}</button><button type="button" class="pdel" data-del="${esc(p.id)}" aria-label="${esc(p.name)} löschen" data-tip="Projekt löschen"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></div>`).join('')
+      : '<span class="menu-empty">Noch keine Projekte</span>';
   }
-  function archiveCurrentProject() {
-    const projects = archivedProjects();
-    const saved = { id: currentProjectId, name: S.name, state: JSON.parse(JSON.stringify(S)) };
-    const index = projects.findIndex((project) => project.id === currentProjectId);
-    if (index < 0) projects.unshift(saved); else projects[index] = saved;
-    localStorage.setItem(PROJECTS_LS, JSON.stringify(projects));
-    renderProjectsMenu();
+  function storeProject() {
+    const list = archivedProjects(), i = list.findIndex((p) => p.id === currentProjectId);
+    const item = { id: currentProjectId, name: S.name, state: JSON.parse(JSON.stringify(S)) };
+    if (i >= 0) list[i] = item;
+    else if (S.tabs.some((t) => t.nodes.length) || Object.keys(S.cells).length) list.unshift(item);
+    localStorage.setItem(PROJECTS_LS, JSON.stringify(list));
   }
+  function newProjectId() { save(); currentProjectId = uid(); }
   function startImportedProject(name, state) {
     if (state && (!Array.isArray(state.tabs) || !state.tabs.length)) fail('Keine gültige Datenfluss-Datei');
-    archiveCurrentProject();
+    newProjectId();
     if (state) load(state);
-    else {
-      S = fresh();
-      undo = []; redo = []; sel = null; SC = 'A1';
-    }
+    else { S = fresh(); undo = []; redo = []; sel = null; SC = 'A1'; }
     S.name = name || S.name;
-    currentProjectId = uid();
-    localStorage.setItem(PROJECT_ID_LS, currentProjectId);
   }
   function switchProject(id) {
-    const target = archivedProjects().find((project) => project.id === id);
+    save();
+    const target = archivedProjects().find((p) => p.id === id);
     if (!target || !target.state || !Array.isArray(target.state.tabs) || !target.state.tabs.length) fail('Gespeichertes Projekt nicht gefunden oder ungültig');
-    archiveCurrentProject();
     load(target.state);
     currentProjectId = target.id;
-    localStorage.setItem(PROJECTS_LS, JSON.stringify(archivedProjects().filter((project) => project.id !== id)));
-    localStorage.setItem(PROJECT_ID_LS, currentProjectId);
-    save(); draw(); fit(); renderProjectsMenu();
+    draw(); fit(); save(); renderProjectsMenu();
     $('projects').open = false;
     say('Projekt geöffnet: ' + S.name);
   }
@@ -643,6 +639,14 @@
       }
     });
     EG.innerHTML = (D ? DEFS : DEFS_STD) + h + pl + (tmp || '');
+    const hit = sel && sel.k === 'e' && !tmp && EG.querySelector(`.hit[data-e="${sel.id}"]`);
+    if (hit) {
+      const len = hit.getTotalLength(), off = Math.min(24, len / 3);
+      [['from', off], ['to', len - off]].forEach(([end, at]) => {
+        const q = hit.getPointAtLength(at);
+        EG.insertAdjacentHTML('beforeend', `<g class="scis" data-end="${end}" data-tip="Lösen; ziehen zum Neuverbinden" transform="translate(${q.x},${q.y})"><circle r="11"/><text y="5">✂</text></g>`);
+      });
+    }
   }
   function refresh() {
     CC = {};
@@ -710,7 +714,7 @@
     } else {
       const outs = t.nodes.filter((o) => o.type === 'output');
       h = `<h2>${esc(t.name)}</h2><p>Wähle einen Baustein aus, um ihn zu bearbeiten.<br>So entsteht ein Datenfluss:</p><ol class="steps"><li><b>Eingaben</b>, <b>Konstanten</b> oder <b>Zellbezüge</b> einfügen</li><li><b>Funktionen</b> (z. B. +, WENN, SUMME) dazwischen setzen</li><li>alles mit einer <b>Ausgabe</b> verbinden</li></ol><div id="rcards">${rcards()}</div>`;
-      const ins = t.nodes.filter((o) => FIELD[o.type]).sort((a, b) => a.x - b.x || a.y - b.y);
+      const ins = t.nodes.filter((o) => FIELD[o.type] && o.type !== 'const').sort((a, b) => a.x - b.x || a.y - b.y);
       if (ins.length) h += '<h3>Eingaben</h3>' + ins.map(fieldHtml).join('');
       if (t.id === 'main') h += '<h3>Als Funktion speichern</h3><input id="fnName" placeholder="Name, z. B. BRUTTO"><button data-a="mkfn">Diagramm → Funktion</button><p>Benannte Eingaben werden zu Parametern, die Ausgabe zum Rückgabewert.</p>';
       else h += `<h3>Funktionsname</h3><input data-a="fname" value="${esc(t.name)}"><p>Parameter: ${esc((FN[t.name] ? FN[t.name].params : []).join('; ') || 'keine')}. Die Eingaben stehen von oben nach unten für Argument 1, 2, …</p>`;
@@ -782,7 +786,7 @@
   ];
   function example(i) {
     const e = EX[i];
-    const st = S.style; S = fresh(); S.style = st; S.name = e.n; S.cells = e.c || {};
+    const st = S.style; newProjectId(); S = fresh(); S.style = st; S.name = e.n; S.cells = e.c || {};
     try {
       if (e.f) { const t = { id: uid(), name: e.f[0], nodes: [], edges: [] }; S.tabs.push(t); FN[t.name] = { cat: CF, name: t.name, min: 1, max: 1 }; build(t, e.f[1]); }
       syncFns(); build(S.tabs[0], e.t);
@@ -885,6 +889,13 @@
     if (!t.matches('input')) { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); window.getSelection().removeAllRanges(); }
     const node = t.closest('.node'), id = node && node.dataset.id, cn = cur();
     if (t.closest('.xdel')) { select({ k: 'n', id }); return del(); }
+    const sc = t.closest('.scis');
+    if (sc) {
+      const ed = cn.edges.find((x) => x.id === sel.id);
+      push(); cn.edges = cn.edges.filter((x) => x !== ed); sel = null;
+      drag = sc.dataset.end === 'to' ? { k: 'wire', id: ed.from, cut: true } : { k: 'rewire', to: ed.to, port: ed.port };
+      return draw();
+    }
     if (t.closest('.hit')) return select({ k: 'e', id: t.closest('.hit').dataset.e });
     if (t.matches('input')) return select({ k: 'n', id });
     if (t.closest('.port.out')) { drag = { k: 'wire', id }; return; }
@@ -913,22 +924,33 @@
       drag.n.x = snp(drag.ox + (e.clientX - drag.sx) / v.z); drag.n.y = snp(drag.oy + (e.clientY - drag.sy) / v.z);
       drag.el.style.left = drag.n.x + 'px'; drag.el.style.top = drag.n.y + 'px';
       drawEdges();
+    } else if (drag.k === 'rewire') {
+      const b = byId(cur(), drag.to), [x, y] = toWorld(e.clientX, e.clientY), [x2, y2] = inPt(cur(), b, drag.port);
+      drawEdges(`<path class="edge tmp" d="M${x} ${y}L${x2} ${y2}"/>`);
     } else {
       const a = byId(cur(), drag.id), [x, y] = toWorld(e.clientX, e.clientY), [x1, y1] = outPt(cur(), a), d = Math.max(40, Math.abs(y - y1) / 2);
       drawEdges(`<path class="edge tmp" d="M${x1} ${y1}C${x1} ${y1 + d},${x} ${y - d},${x} ${y}"/>`);
     }
   });
-  window.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); if (drag && drag.k === 'pinch') drag = null; });
+  window.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); if (drag && drag.k !== 'node') { drag = null; drawEdges(); } });
   window.addEventListener('pointerup', (e) => {
     ptrs.delete(e.pointerId);
     if (!drag) return;
     const d = drag; drag = null;
     if (d.k === 'pinch') return;
-    if (d.k === 'wire') {
+    if (d.k === 'rewire') {
+      const p = document.elementFromPoint(e.clientX, e.clientY), nd = p && p.closest('.node'), t = cur();
+      const src = nd && byId(t, nd.dataset.id);
+      if (src && src.type !== 'output' && src.id !== d.to) {
+        t.edges.push({ id: uid(), from: src.id, to: d.to, port: d.port });
+        if (din()) dinFix(t);
+        draw();
+      } else drawEdges();
+    } else if (d.k === 'wire') {
       const p = document.elementFromPoint(e.clientX, e.clientY), port = p && p.closest('.port.in'), nd = port && port.closest('.node');
       if (nd && nd.dataset.id !== d.id) {
         const t = cur(), i = +port.dataset.i;
-        push();
+        if (!d.cut) push();
         t.edges = t.edges.filter((x) => !(x.to === nd.dataset.id && x.port === i));
         t.edges.push({ id: uid(), from: d.id, to: nd.dataset.id, port: i });
         if (din() && dinFix(t)) say('DIN 66001: Ein Ausgang je Sinnbild, Ablauf von oben nach unten – Diagramm angepasst');
@@ -947,18 +969,19 @@
   });
   W.addEventListener('change', () => { typing = false; draw(); });
   document.addEventListener('keydown', (e) => {
+    if (document.querySelector('dialog[open]')) return;
     const k = e.key.toLowerCase(), typingNow = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if ((e.ctrlKey || e.metaKey) && k === 'z' && !typingNow) { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y' && !typingNow) { e.preventDefault(); doRedo(); }
     else if ((k === 'delete' || k === 'backspace') && !typingNow) { e.preventDefault(); del(); }
   });
 
-  $('tabs').addEventListener('click', (e) => {
-    if (e.target.id === 'tAdd') { const n = validName(prompt('Name der neuen Funktion (z. B. BRUTTO):') || ''); return n && newFn(n); }
+  $('tabs').addEventListener('click', async (e) => {
+    if (e.target.id === 'tAdd') { const v = await ask('Name der neuen Funktion', 'Anlegen', 'z. B. BRUTTO'), n = v && validName(v); return n && newFn(n); }
     const b = e.target.closest('.tab');
     if (!b) return;
     if (e.target.dataset.x) {
-      if (!confirm('Diese Funktion löschen?')) return;
+      if (!(await ask('Diese Funktion löschen?', 'Löschen'))) return;
       push(); S.tabs = S.tabs.filter((t) => t.id !== b.dataset.id); S.active = 'main';
     } else S.active = b.dataset.id;
     sel = null; draw(); fit();
@@ -997,7 +1020,7 @@
   });
   const IC = {
   bNew: 'fa-solid fa-file', bSave: 'fa-solid fa-floppy-disk',
-  bSaveAs: 'fa-solid fa-file-pen', bPdf: 'fa-solid fa-file-pdf', bHelp: 'fa-solid fa-circle-question',
+  bJson: 'fa-solid fa-file-code', bPdf: 'fa-solid fa-file-pdf', bHelp: 'fa-solid fa-circle-question',
   bUndo: 'fa-solid fa-rotate-left', bRedo: 'fa-solid fa-rotate-right', 
   bRun: 'fa-solid fa-play', bStep: 'fa-solid fa-forward-step', bStop: 'fa-solid fa-stop',
   tSide: 'fa-solid fa-bars', tInsp: 'fa-solid fa-table-columns fa-flip-horizontal', tSheet: 'fa-solid fa-chevron-down',
@@ -1015,16 +1038,26 @@
   $('bUndo').onclick = doUndo;
   $('bRedo').onclick = doRedo;
   $('name').onchange = (e) => { push(); S.name = e.target.value.trim() || 'Mein Datenfluss'; later(); };
-  $('bNew').onclick = () => { if (confirm('Neues, leeres Projekt beginnen?')) { const st = S.style; S = fresh(); S.style = st; undo = []; redo = []; sel = null; draw(); } };
-  const saveJson = (ask) => {
-    if (ask) { const nm = prompt('Name des Projekts / der Datei:', S.name); if (!nm || !nm.trim()) return; S.name = nm.trim(); $('name').value = S.name; later(); }
+  /* Eigener Dialog: liefert bei Bestätigung den Text bzw. true, sonst null */
+  const ask = (title, ok, input) => new Promise((res) => {
+    const d = $('ask'), f = $('askIn');
+    $('askT').textContent = title; $('askOk').textContent = ok;
+    f.hidden = input == null; f.value = ''; f.placeholder = input || '';
+    d.returnValue = '';
+    d.onclose = () => res(d.returnValue === 'ok' ? (input == null ? true : f.value) : null);
+    d.showModal();
+    (input == null ? $('askOk') : f).focus();
+  });
+  $('bNew').onclick = async () => { if (await ask('Neues, leeres Projekt beginnen?', 'Neu beginnen')) { newProjectId(); const st = S.style; S = fresh(); S.style = st; undo = []; redo = []; sel = null; draw(); } };
+  const saveJson = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify({ dfw: 1, ...S }, null, 2)], { type: 'application/json' }));
     a.download = S.name.replace(/[^\wÄÖÜäöüß-]+/g, '_') + '.json';
     a.click(); URL.revokeObjectURL(a.href); say('Exportiert');
   };
-  $('bSave').onclick = () => saveJson();
-  $('bSaveAs').onclick = () => saveJson(true);
+  $('bSave').onclick = () => { if (save()) { renderProjectsMenu(); say('Im Browser gespeichert'); } };
+  $('bJson').onclick = saveJson;
+  $('projects').addEventListener('toggle', () => { if ($('projects').open) { save(); renderProjectsMenu(); } });
   document.querySelector('.import-menu').addEventListener('click', (e) => {
     const button = e.target.closest('[data-import]');
     if (!button) return;
@@ -1084,7 +1117,21 @@
   $('bPdf').onclick = exportPdf;
   $('bHelp').onclick = () => $('help').showModal();
   $('help').addEventListener('click', (e) => { if (e.target === $('help') || e.target.closest('[data-close]')) $('help').close(); });
+  async function deleteProject(id) {
+    const p = archivedProjects().find((x) => x.id === id);
+    if (!p || !(await ask(`Projekt „${p.name || 'Unbenanntes Projekt'}“ endgültig löschen?`, 'Löschen'))) return;
+    localStorage.setItem(PROJECTS_LS, JSON.stringify(archivedProjects().filter((x) => x.id !== id)));
+    if (id === currentProjectId) { // offenes Projekt: durch ein leeres ersetzen
+      currentProjectId = uid();
+      const st = S.style; S = fresh(); S.style = st; undo = []; redo = []; sel = null;
+      $('fx').value = ''; draw(); fit(); save();
+    }
+    renderProjectsMenu();
+    say('Projekt gelöscht');
+  }
   $('projects').addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-del]');
+    if (rm) return deleteProject(rm.dataset.del).catch((x) => say('Löschen fehlgeschlagen: ' + x.message));
     const o = e.target.closest('[data-project]');
     if (!o) return;
     try { switchProject(o.dataset.project); } catch (x) { say('Projektwechsel fehlgeschlagen: ' + x.message); }
@@ -1177,6 +1224,18 @@
   }
   $('bSvg').onclick = () => exportImage('svg');
   $('bPng').onclick = () => exportImage('png');
+
+  const tip = $('tip'), hideTip = () => { tip.hidden = true; };
+  document.addEventListener('pointerover', (e) => {
+    const el = e.target.closest('[title], [data-tip]');
+    if (!el) return hideTip();
+    if (el.title) { el.dataset.tip = el.title; if (!el.textContent.trim()) el.setAttribute('aria-label', el.title); el.removeAttribute('title'); }
+    const r = el.getBoundingClientRect();
+    tip.textContent = el.dataset.tip; tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px';
+    tip.style.top = (r.bottom + tip.offsetHeight + 8 < innerHeight ? r.bottom + 6 : r.top - tip.offsetHeight - 6) + 'px';
+  });
+  document.addEventListener('pointerdown', hideTip);
 
   /* ---------- Tabelle ---------- */
   let g = '<tr><th></th>' + Array.from({ length: COLS }, (_, c) => `<th>${colL(c + 1)}</th>`).join('') + '</tr>';

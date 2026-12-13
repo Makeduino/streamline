@@ -21,7 +21,6 @@
     </details>
     <button id="bNew">Neu</button>
     <button id="bSave">Speichern</button>
-    <button id="bSaveAs">Speichern unter…</button>
     <details id="examples" class="menu select-menu">
       <summary aria-label="Beispiele auswählen"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i><span class="menu-label">Beispiele…</span></summary>
       <div class="menu-list"></div>
@@ -40,6 +39,7 @@
         <button type="button" id="bPdf">PDF (A4 quer)</button>
         <button type="button" id="bSvg">Vektorgrafik (.svg)</button>
         <button type="button" id="bPng">Bild (.png)</button>
+        <button type="button" id="bJson">Projektdatei (.json)</button>
       </div>
     </details>
     <div class="history-controls">
@@ -130,6 +130,14 @@
     <div class="gridwrap"><table id="grid"></table></div>
   </section>
 
+  <div id="tip" role="tooltip" hidden></div>
+  <dialog id="ask" aria-labelledby="askT">
+    <form method="dialog">
+      <h2 id="askT"></h2>
+      <input id="askIn" aria-labelledby="askT" autocomplete="off">
+      <div class="askbtn"><button type="button" onclick="this.closest('dialog').close()">Abbrechen</button><button id="askOk" class="primary" value="ok"></button></div>
+    </form>
+  </dialog>
   <dialog id="help" aria-labelledby="helpT">
     <header><h2 id="helpT">Hilfe</h2><button data-close aria-label="Schließen"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>
     <ul>

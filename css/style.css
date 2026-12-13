@@ -294,3 +294,18 @@ dialog#help li { margin: 5px 0; }
 dialog#help p { color: var(--mut); }
 .viewport { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .viewport input { user-select: text; -webkit-user-select: text; }
+.scis { pointer-events: all; cursor: pointer; }
+.scis circle { fill: var(--panel); stroke: var(--acc); stroke-width: 2; }
+.scis text { font-size: 14px; text-anchor: middle; fill: var(--acc); }
+dialog#ask { width: min(360px, calc(100% - 32px)); padding: 18px 20px; color: var(--tx); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 48px rgb(0 0 0 / 0.3); }
+dialog#ask::backdrop { background: rgb(0 0 0 / 0.45); }
+dialog#ask h2 { margin: 0 0 12px; font-size: 16px; }
+dialog#ask input { width: 100%; }
+.askbtn { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+#tip { position: fixed; z-index: 50; max-width: 280px; padding: 5px 9px; font-size: 12px; background: var(--tx); color: var(--panel); border-radius: 6px; pointer-events: none; }
+#tip[hidden] { display: none; }
+.prow { display: flex; align-items: center; gap: 4px; }
+.prow [data-project] { flex: 1; min-width: 0; }
+.menu-list .pdel { width: auto; flex: 0 0 auto; color: var(--mut); }
+.menu-list .pdel i { margin: 0; }
+.menu-list .pdel:hover { color: var(--err); }
